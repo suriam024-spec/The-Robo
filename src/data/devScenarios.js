@@ -2,9 +2,9 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// M4.3 กลุ่ม 1: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Virus ปรับการเดิน: ขาหัก / ขาหัก+ / ย้อนรอย / กระโดด)
-// สถานการณ์ของ M4.2 (สลับใต้กอง / เติมมือ Virus) ถูกตัดออกแล้ว: ตรรกะล็อกไว้ใน tests/virus.mjs และอยู่ใน git commit c9afa9e
-// (ส่วนของ M4.1 อยู่ใน commit 51dfb14, ส่วนของ Obstacle อยู่ใน commit 6e5ab5f)
+// M4.3 กลุ่ม 2: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Virus ปิดการทำงาน: โคตรไวรัส / โคตรไวรัส+ / แอนตี้ไวรัส / แอนตี้ไวรัส+)
+// สถานการณ์ของกลุ่ม 1 (ขาหัก / ย้อนรอย / กระโดด) ถูกตัดออกแล้ว: ตรรกะล็อกไว้ใน tests/virusEffects.mjs และอยู่ใน git commit 22abc4d
+// (ส่วนของ M4.2 อยู่ใน commit c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
 // พิกัดที่เขียนในข้อความนับจาก 1 (แถว 1 = บนสุด) ตรงกับที่แสดงบนหน้าจอ
 // พิกัดในข้อมูล (row, col) นับจาก 0 เหมือนในโค้ดเกม ทั้งหมดอยู่บนกระดาน 9x9 (Starting Point = แถว 5 · คอลัมน์ 5)
@@ -25,24 +25,15 @@ const DEFAULT_MOVEMENT_CARDS = {
 const DEFAULT_VIRUS_HAND = ["broken-leg", "anti-virus"];
 const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
-const WALK_PILE = [
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-];
-const VIRUS_PILE = ["backtrack", "jump", "i-take", "loose-bolt"];
+const WALK_PILE = ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"];
+const VIRUS_PILE = ["broken-leg", "backtrack", "i-take", "loose-bolt"];
 
 export const DEV_SCENARIOS = [
   {
-    id: "virus-leg",
-    title: "1. ขาหัก / ขาหัก+ (ติด Movement ใบถัดไป)",
+    id: "virus-mega",
+    title: "1. โคตรไวรัส / โคตรไวรัส+ (ยกเลิก Movement ใบถัดไป)",
     summary:
-      "Player 1 แนบ ขาหัก กับ Walk++ → Movement ของตัวเองเดินเต็ม แต่ของ Player 2 โดนลด 1 ช่อง ส่วน ขาหัก+ ของ Player 2 ไปลด Player 1 ใบถัดไป 2 ช่อง (ใช้ผู้เล่น 2 คนแรก)",
+      "Player 1 แนบ โคตรไวรัส → Movement ของ Player 2 ใช้ไม่ได้ แต่ Virus ที่ Player 2 แนบ (โคตรไวรัส+) ยังทำงาน → Movement และ Virus ของ Player 1 ถูกยกเลิกทั้งคู่ (ใช้ผู้เล่น 2 คนแรก)",
     playerCount: 2,
     boardSize: 9,
     robo: { row: 4, col: 0, facing: "RIGHT" },
@@ -50,101 +41,106 @@ export const DEV_SCENARIOS = [
     cards: {
       hands: [
         ["walk-plus-plus", "walk-plus-plus", "walk", "walk"],
-        ["walk-plus-plus", "walk", "walk", "walk"],
+        ["walk-plus-plus", "walk-plus-plus", "walk", "walk"],
       ],
       drawPile: WALK_PILE,
       discardPile: [],
     },
     virus: {
       hands: [
-        ["broken-leg", "anti-virus"],
+        ["mega-virus", "broken-leg"],
+        ["mega-virus-plus", "genius"],
+      ],
+      drawPile: VIRUS_PILE,
+      discardPile: [],
+    },
+    steps: [
+      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด โคตรไวรัส แล้วกดการ์ด Walk++",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ โคตรไวรัส+ แล้วเล่น Walk++",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 1 กด เปิด Hand แนบ ขาหัก แล้วเล่น Walk++",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Walk++ (ไม่ต้องแนบ Virus)",
+    ],
+    expect: [
+      "ข้อ 1: Robo เดินได้ 3 ช่องไปที่ แถว 5 · คอลัมน์ 4 (Movement ของคนแนบไม่โดนของตัวเอง) / กล่อง VIRUS ที่รอผลขึ้น โคตรไวรัส · จาก Player 1",
+      "ข้อ 2: ผลขึ้นว่า Virus ที่ทำงานกับ Movement นี้: โคตรไวรัส (จาก Player 1) ยกเลิก Movement นี้ → Movement ถูกยกเลิก (ไม่หันและไม่เดิน) · Walk++: ใช้ไม่ได้ (ถูกยกเลิก) · Robo อยู่ที่เดิม ยังหันไปทางขวา / Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 4 / ไม่มีข้อความว่า Virus ที่แนบถูกยกเลิก (โคตรไวรัส ธรรมดาไม่ยกเลิก Virus) / กล่องรอผลเปลี่ยนเป็น โคตรไวรัส+ · จาก Player 2",
+      "ข้อ 3: ผลขึ้นว่า โคตรไวรัส+ (จาก Player 2) ยกเลิก Movement นี้และ Virus ที่แนบ → Movement ถูกยกเลิก ... และท้ายข้อความมี Virus ที่แนบ ขาหัก ถูกยกเลิกโดย โคตรไวรัส+ (จาก Player 2) → ไม่ทำงาน / Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 4 / กล่อง VIRUS ที่รอผลว่าง (ขาหักไม่ถูกเข้าคิว)",
+      "ข้อ 4: Walk++ ปกติ ไม่มีข้อความ Virus: Robo เดินได้ 3 ช่องไปที่ แถว 5 · คอลัมน์ 7 (ไม่โดนขาหัก เพราะขาหักถูกยกเลิกไปแล้ว)",
+    ],
+  },
+  {
+    id: "virus-anti",
+    title: "2. แอนตี้ไวรัส (Virus ใบถัดไปไม่ทำงาน)",
+    summary:
+      "Player 1 แนบ แอนตี้ไวรัส → Virus (ขาหัก+) ที่ Player 2 แนบถูกยกเลิก แต่ Movement ของ Player 2 เดินปกติ แล้วโล่หมดไป Virus ใบต่อไป (ขาหัก) ของ Player 1 กลับมาทำงาน (ใช้ผู้เล่น 2 คนแรก)",
+    playerCount: 2,
+    boardSize: 9,
+    robo: { row: 4, col: 0, facing: "RIGHT" },
+    obstacles: [],
+    cards: {
+      hands: [
+        ["walk", "walk", "walk", "walk"],
+        ["walk-plus-plus", "walk-plus-plus", "walk", "walk"],
+      ],
+      drawPile: WALK_PILE,
+      discardPile: [],
+    },
+    virus: {
+      hands: [
+        ["anti-virus", "jump"],
         ["broken-leg-plus", "genius"],
       ],
       drawPile: VIRUS_PILE,
       discardPile: [],
     },
     steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ขาหัก (แอนตี้ไวรัส ยังใช้ไม่ได้) แล้วกดการ์ด Walk++",
+      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด แอนตี้ไวรัส แล้วกดการ์ด Walk",
       "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ ขาหัก+ แล้วเล่น Walk++",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 1 กด เปิด Hand และเล่น Walk++ (ไม่ต้องแนบ Virus)",
-    ],
-    expect: [
-      "ข้อ 1: Robo เดินได้ 3 ช่องไปที่ แถว 5 · คอลัมน์ 4 (Movement ของคนแนบไม่โดน Virus ของตัวเอง) / ผลการเคลื่อนที่ไม่มีข้อความ Virus / กล่อง 'VIRUS ที่รอผล' ขึ้น ขาหัก · จาก Player 1 / แอนตี้ไวรัสไม่มีปุ่มแนบ และมีข้อความว่ายังใช้งานไม่ได้",
-      "ข้อ 2: ตาของ Player 2 กล่อง VIRUS ที่รอผลมี ขาหัก · จาก Player 1 และ Virus ของ Player 1 ถูกจั่วเติมให้ครบ 2 ใบ (ล่าสุด: Player 1 จั่ว Virus เติมให้ครบ 2 ใบ) / หลังเล่น Walk++ ผลขึ้นว่า Virus ที่ทำงานกับ Movement นี้: ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น เดิน 2 ช่อง · Robo ไปที่ แถว 5 · คอลัมน์ 6 / กล่องรอผลเปลี่ยนเป็น ขาหัก+ · จาก Player 2",
-      "ข้อ 3: ผลขึ้นว่า ขาหัก+ (จาก Player 2) ลดระยะเดิน 2 ช่อง → ปรับเป็น เดิน 1 ช่อง · Robo ไปที่ แถว 5 · คอลัมน์ 7 / กล่อง VIRUS ที่รอผลว่าง (ไม่มี) / Walk++ ของข้อ 3 ไม่โดนซ้ำ",
-    ],
-  },
-  {
-    id: "virus-backtrack",
-    title: "2. ย้อนรอย (หัน + ถอยหลัง)",
-    summary:
-      "Player 1 แนบ ย้อนรอย แล้ว Player 2 เล่น Turn Left+ → กลับด้านเป็น หันขวา + ถอยหลัง 1 ช่อง (ทิศหันคงตามที่หัน ไม่ใช่ทิศที่ถอย) (ใช้ผู้เล่น 2 คนแรก)",
-    playerCount: 2,
-    boardSize: 9,
-    robo: { row: 4, col: 4, facing: "RIGHT" },
-    obstacles: [],
-    cards: {
-      hands: [
-        ["walk", "walk", "walk-plus-plus", "walk"],
-        ["turn-left-plus", "walk", "walk", "walk"],
-      ],
-      drawPile: WALK_PILE,
-      discardPile: [],
-    },
-    virus: {
-      hands: [
-        ["backtrack", "jump"],
-        ["genius", "i-take"],
-      ],
-      drawPile: VIRUS_PILE,
-      discardPile: [],
-    },
-    steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ย้อนรอย แล้วกดการ์ด Walk",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Turn Left+ (ไม่ต้องแนบ Virus)",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 1 กด เปิด Hand และเล่น Walk++ (ไม่ต้องแนบ Virus)",
-    ],
-    expect: [
-      "ข้อ 1: Robo เดินได้ 1 ช่องไปที่ แถว 5 · คอลัมน์ 6 หันไปทางขวา / กล่อง VIRUS ที่รอผลขึ้น ย้อนรอย · จาก Player 1",
-      "ข้อ 2: ผลขึ้นว่า Virus ที่ทำงานกับ Movement นี้: ย้อนรอย (จาก Player 1) เปลี่ยนเป็นผลตรงข้าม → ปรับเป็น หันขวา + ถอยหลัง 1 ช่อง · Turn Left+: หันไปทางลง แล้วถอยหลัง 1 ช่อง / Robo หันไปทางลง และไปที่ แถว 4 · คอลัมน์ 6 (ถอยหลัง = ขยับขึ้น 1 ช่อง ทั้งที่หันลง) / กล่องรอผลว่าง",
-      "ข้อ 3: Walk++ ปกติ ไม่มีข้อความ Virus: Robo ที่หันลงเดิน 3 ช่องไปที่ แถว 7 · คอลัมน์ 6",
-    ],
-  },
-  {
-    id: "virus-jump",
-    title: "3. กระโดด (ข้ามช่อง / ลง Wall หยุดที่ช่องที่ข้าม)",
-    summary:
-      "Player 1 แนบ กระโดด แล้ว Player 2 เล่น Walk++ → กระโดดข้าม Scrap (ไม่ทำงาน) แต่ช่องที่จะลงถัดไปเป็น Wall จึงหยุดที่ช่องที่ข้าม (ใช้ผู้เล่น 2 คนแรก)",
-    playerCount: 2,
-    boardSize: 9,
-    robo: { row: 8, col: 6, facing: "UP" },
-    obstacles: [
-      { typeId: "scrap", row: 6, col: 6 },
-      { typeId: "wall", row: 3, col: 6 },
-    ],
-    cards: {
-      hands: [
-        ["walk", "walk", "walk", "walk"],
-        ["walk-plus-plus", "walk", "walk", "walk"],
-      ],
-      drawPile: WALK_PILE,
-      discardPile: [],
-    },
-    virus: {
-      hands: [
-        ["jump", "anti-virus"],
-        ["genius", "i-take"],
-      ],
-      drawPile: VIRUS_PILE,
-      discardPile: [],
-    },
-    steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด กระโดด แล้วกดการ์ด Walk",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 1 กด เปิด Hand (จะมีการ์ด ขาหัก ที่จั่วเติมมา) แนบ ขาหัก แล้วเล่น Walk",
       "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Walk++ (ไม่ต้องแนบ Virus)",
     ],
     expect: [
-      "ข้อ 1: Robo เดินได้ 1 ช่องไปที่ แถว 8 · คอลัมน์ 7 หันไปทางขึ้น (ก่อนถึง Scrap ที่ แถว 7 · คอลัมน์ 7) / กล่อง VIRUS ที่รอผลขึ้น กระโดด · จาก Player 1",
-      "ข้อ 2: ผลขึ้นว่า Virus ที่ทำงานกับ Movement นี้: กระโดด (จาก Player 1) เดินแบบเว้นช่อง → ปรับเป็น กระโดด 3 ครั้ง (ข้ามทีละช่อง) · Walk++: ชน Wall · กระโดดได้ 1 ครั้ง แล้วหยุด (ช่องที่จะลงเป็น Wall จึงหยุดที่ช่องที่ข้าม) / Robo อยู่ที่ แถว 5 · คอลัมน์ 7 (ช่องใต้ Wall) / Scrap ที่ แถว 7 · คอลัมน์ 7 ไม่ทำงานเพราะถูกข้าม (ไม่ชำรุด ไม่มีข้อความ Scrap) / ไม่นับ Crash (ยังเป็น 0 / 3)",
+      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 2 / กล่อง VIRUS ที่รอผลขึ้น แอนตี้ไวรัส · จาก Player 1 · Virus ใบถัดไปไม่ทำงาน",
+      "ข้อ 2: Robo เดินได้ 3 ช่องเต็ม ไปที่ แถว 5 · คอลัมน์ 5 (Movement ไม่โดนกระทบ) / ผลท้ายข้อความ: Virus ที่แนบ ขาหัก+ ถูกยกเลิกโดย แอนตี้ไวรัส (จาก Player 1) → ไม่ทำงาน / กล่อง VIRUS ที่รอผลว่าง (โล่หมดไปแล้ว ขาหัก+ ไม่เข้าคิว)",
+      "ข้อ 3: Robo ไปที่ แถว 5 · คอลัมน์ 6 / ไม่มีข้อความว่าถูกยกเลิก / กล่อง VIRUS ที่รอผลขึ้น ขาหัก · จาก Player 1 (Virus กลับมาทำงานปกติ)",
+      "ข้อ 4: ผลขึ้นว่า ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น เดิน 2 ช่อง / Robo ไปที่ แถว 5 · คอลัมน์ 8",
+    ],
+  },
+  {
+    id: "virus-anti-plus",
+    title: "3. แอนตี้ไวรัส+ (Virus ไม่ทำงานจนจบ Turn)",
+    summary:
+      "Player 1 แนบ แอนตี้ไวรัส+ → Virus ของ Player 2 ไม่ทำงาน (โล่ยังอยู่จนจบ Turn) ผู้เล่นคนสุดท้ายจบตาแล้วโล่หมดอายุ รอบถัดไป Virus กลับมาทำงานปกติ (ใช้ผู้เล่น 2 คนแรก)",
+    playerCount: 2,
+    boardSize: 9,
+    robo: { row: 4, col: 0, facing: "RIGHT" },
+    obstacles: [],
+    cards: {
+      hands: [
+        ["walk", "walk", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
+      ],
+      drawPile: WALK_PILE,
+      discardPile: [],
+    },
+    virus: {
+      hands: [
+        ["anti-virus-plus", "broken-leg"],
+        ["broken-leg-plus", "jump"],
+      ],
+      drawPile: VIRUS_PILE,
+      discardPile: [],
+    },
+    steps: [
+      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด แอนตี้ไวรัส+ แล้วกดการ์ด Walk",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ ขาหัก+ แล้วเล่น Walk จากนั้นกด จบตา (Player 2 เป็นคนสุดท้ายของรอบ = จบ Turn)",
+      "กด เริ่มตา ของ Player 1 (รอบที่ 2) ดูกล่อง VIRUS ที่รอผล แล้ว กด เปิด Hand แนบ ขาหัก และเล่น Walk",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Walk (ไม่ต้องแนบ Virus)",
+    ],
+    expect: [
+      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 2 / กล่อง VIRUS ที่รอผลขึ้น แอนตี้ไวรัส+ · จาก Player 1 · Virus ทุกใบไม่ทำงานจนจบ Turn",
+      "ข้อ 2: ตาของ Player 2 กล่องรอผลยังมี แอนตี้ไวรัส+ / หลังเล่น Walk: Robo ไปที่ แถว 5 · คอลัมน์ 3 และผลท้ายข้อความ: Virus ที่แนบ ขาหัก+ ถูกยกเลิกโดย แอนตี้ไวรัส+ (จาก Player 1) → ไม่ทำงาน / กล่องรอผลยังมี แอนตี้ไวรัส+ (โล่ทั้ง Turn ไม่หมดเพราะถูกใช้)",
+      "ข้อ 3: ตอนเริ่มตา Player 1 รอบที่ 2 กล่อง VIRUS ที่รอผลว่าง (แอนตี้ไวรัส+ หมดอายุตอนจบ Turn) / หลังเล่น Walk: Robo ไปที่ แถว 5 · คอลัมน์ 4 ไม่มีข้อความว่าถูกยกเลิก และกล่องรอผลขึ้น ขาหัก · จาก Player 1",
+      "ข้อ 4: ผลขึ้นว่า ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น ไม่หันและไม่เดิน · Walk: ไม่ได้เคลื่อนที่ (ระยะเดินเหลือ 0) · ยังหันไปทางขวา / Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 4",
     ],
   },
 ];
@@ -164,13 +160,7 @@ export function buildScenarioObstacles(scenario) {
 
 // สร้างสถานะการ์ด { drawPile, discardPile, hands } จากข้อมูล { hands, drawPile, discardPile } ของสถานการณ์
 // (ไม่สับ — เรียงตามที่เขียนไว้) การ์ดแต่ละใบมี uid ไม่ซ้ำ เช่น "dev-virus-swap-card-0" หรือ "dev-virus-swap-virus-0"
-function buildScenarioPiles(
-  scenarioId,
-  source,
-  defaultHand,
-  playerCount,
-  label,
-) {
+function buildScenarioPiles(scenarioId, source, defaultHand, playerCount, label) {
   let counter = 0;
   const make = (typeId) => {
     const card = { uid: `dev-${scenarioId}-${label}-${counter}`, typeId };

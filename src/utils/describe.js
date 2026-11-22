@@ -37,6 +37,8 @@ export function describeCell(row, col) {
 // ถ้ามี Spring ทำงาน (bounces) จะต่อท้ายว่า Spring กี่อัน ถอย/ดีด Robo รวมกี่ช่อง และ Spring ชำรุดกี่อัน
 // ถ้ามี Magnet ทำงาน (magnetEvents) จะต่อท้ายว่าดึง Robo จากไหนไปไหน / หักล้างกัน / Robo หยุดบนช่อง Magnet และ Magnet ชำรุดกี่อัน
 // ถ้า Movement นี้ถูก Virus ปรับ (lastMove.viruses) จะขึ้นต้นด้วยบอกว่า Virus อะไรทำงาน และปรับเป็นอะไร (M4.3)
+// ถ้า Movement ถูกยกเลิกทั้งใบ (lastMove.cancelled — โคตรไวรัส/โคตรไวรัส+) จะบอกว่าไม่ได้ใช้งานและ Robo อยู่ที่เดิม
+// ถ้า Virus ที่ผู้เล่นแนบถูกยกเลิก (lastMove.attached) จะต่อท้ายว่าถูกอะไรยกเลิก
 export function describeLastMove(lastMove) {
   if (!lastMove) return "ยังไม่ได้สั่งเคลื่อนที่";
   const oilText =
@@ -53,16 +55,19 @@ export function describeLastMove(lastMove) {
     describeOutcome(lastMove) +
     oilText +
     springText +
-    describeMagnet(lastMove.magnetEvents)
+    describeMagnet(lastMove.magnetEvents) +
+    describeAttachedCancelled(lastMove)
   );
 }
 
-// ผลของ Virus กลุ่มปรับการเดินต่อ Movement ใบนี้ (ว่างเมื่อไม่มี Virus ทำงาน)
+// ผลของ Virus กลุ่มปรับการเดิน/ปิดการทำงานต่อ Movement ใบนี้ (ว่างเมื่อไม่มี Virus ทำงาน)
 const VIRUS_EFFECT_TEXT = {
   "broken-leg": "ลดระยะเดิน 1 ช่อง",
   "broken-leg-plus": "ลดระยะเดิน 2 ช่อง",
   backtrack: "เปลี่ยนเป็นผลตรงข้าม",
   jump: "เดินแบบเว้นช่อง",
+  "mega-virus": "ยกเลิก Movement นี้",
+  "mega-virus-plus": "ยกเลิก Movement นี้และ Virus ที่แนบ",
 };
 
 function describeViruses(lastMove) {
@@ -70,11 +75,15 @@ function describeViruses(lastMove) {
   if (viruses.length === 0) return "";
 
   const items = viruses.map((virus) => {
-    const effect = virus.changed
+    let effect = virus.changed
       ? (VIRUS_EFFECT_TEXT[virus.typeId] ?? "ทำงาน")
       : "ไม่มีผล";
+    if (virus.effect === "overridden") effect = "ไม่มีผล (Movement ถูกยกเลิกอยู่แล้ว)";
     return `${virus.label} (จาก ${virus.ownerName}) ${effect}`;
   });
+  if (lastMove.cancelled) {
+    return `Virus ที่ทำงานกับ Movement นี้: ${items.join(" · ")} → Movement ถูกยกเลิก (ไม่หันและไม่เดิน) · `;
+  }
   const finalText =
     describeCommand({
       turn: lastMove.turn,
@@ -83,6 +92,16 @@ function describeViruses(lastMove) {
       jump: lastMove.jumped,
     }) || "ไม่หันและไม่เดิน";
   return `Virus ที่ทำงานกับ Movement นี้: ${items.join(" · ")} → ปรับเป็น ${finalText} · `;
+}
+
+// Virus ที่ผู้เล่นแนบกับ Movement นี้ถูกยกเลิก (แอนตี้ไวรัส / แอนตี้ไวรัส+ / โคตรไวรัส+) — ว่างเมื่อไม่ถูกยกเลิก
+function describeAttachedCancelled(lastMove) {
+  const attached = lastMove.attached;
+  if (!attached) return "";
+  const sources = attached.cancelledBy
+    .map((item) => `${item.label} (จาก ${item.ownerName})`)
+    .join(", ");
+  return ` · Virus ที่แนบ ${attached.label} ถูกยกเลิกโดย ${sources} → ไม่ทำงาน`;
 }
 
 // คำบอกการเคลื่อนที่ตามโหมดของ Movement นี้ (M4.3):
@@ -134,6 +153,9 @@ function describeMagnet(events) {
 // ข้อความตามผลที่ทำให้การเดินจบ (ไม่รวมส่วนของ Oil)
 function describeOutcome(lastMove) {
   const facingText = getDirectionInfo(lastMove.facingAfterTurn).label;
+  if (lastMove.cancelled) {
+    return `${lastMove.label}: ใช้ไม่ได้ (ถูกยกเลิก) · Robo อยู่ที่เดิม ยังหันไปทาง${facingText}`;
+  }
   if (lastMove.crashed) {
     return `${lastMove.label}: ${describeMotion(lastMove, true)} แล้วตกแมพ! Crash +1 · Robo กลับ Starting Point โดยหันไปทาง${facingText}`;
   }

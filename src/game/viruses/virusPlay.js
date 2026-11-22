@@ -1,0 +1,176 @@
+// M4.3 กลุ่ม 2 — Virus WITH "ปิดการทำงาน": โคตรไวรัส / โคตรไวรัส+ / แอนตี้ไวรัส / แอนตี้ไวรัส+ (ฟังก์ชันล้วน ไม่ผูกกับหน้าจอ)
+// รวมกับกลุ่ม 1 (ขาหัก / ขาหัก+ / ย้อนรอย / กระโดด ที่อยู่ใน withModifiers.js ซึ่งไม่ถูกแก้) เป็นขั้น "เล่น Movement พร้อม Virus" ขั้นเดียว
+//
+// กติกา (OWNER ตัดสิน กลุ่ม 2):
+//  Q1 โคตรไวรัส: Movement ใบถัดไปที่ถูกเล่น "ใช้ไม่ได้เลย" = ถูกยกเลิกทั้งใบ (ไม่หัน ไม่เดิน) การ์ดใบนั้นยังนับว่าเล่นแล้ว
+//  Q2 โคตรไวรัส+: เหมือนโคตรไวรัส และ Virus ที่แนบมากับ Movement ใบถัดไปนั้นก็ใช้ไม่ได้ (ไปกองทิ้งแต่ไม่ทำงาน ไม่เข้าคิว/ไม่ตั้งโล่)
+//  Q3 แอนตี้ไวรัส: Virus ใบถัดไปที่ถูกใช้จากนี้ (ของใครก็ได้ ข้ามรอบได้ ไม่หมดอายุจนกว่าจะมี Virus ถูกใช้) ไม่ทำงาน แล้วหมด
+//     Virus ที่ใช้ไปแล้วและผลรอในคิวอยู่ ไม่ถูกยกเลิกย้อนหลัง
+//  Q4 แอนตี้ไวรัส+: Virus ทุกใบที่ถูกใช้หลังจากนี้จนจบ Turn (ของทุกคน) ไม่ทำงาน ผลที่ค้างอยู่ก่อนหน้าไม่ถูกยกเลิก
+//     หมดอายุตอนจบ Turn (ผู้เรียกเรียก endTurnRound ตอนจบรอบเกม — ตัวแทนชั่วคราวจนถึง M5)
+//  น็อตหลุด: ยังไม่ทำ (OWNER ขอคุยเพิ่มตอน M5)
+//
+// ลำดับตอนผู้เล่นเล่น Movement M พร้อม Virus V (หรือไม่แนบ V) — Movement → Virus:
+//  1) Virus ที่ค้างในคิวทำงานกับ M: โคตรไวรัส/โคตรไวรัส+ ยกเลิก M ทั้งใบ มิฉะนั้น ขาหัก/ขาหัก+/ย้อนรอย/กระโดด ปรับ M
+//  2) V (ถ้ามี) จะถูกยกเลิกถ้ามีแหล่งใดแหล่งหนึ่ง: โคตรไวรัส+ ในคิว / แอนตี้ไวรัส+ ที่ยังมีผล / แอนตี้ไวรัส ที่รออยู่
+//     แอนตี้ไวรัส ที่รออยู่ถูกใช้หมดไปกับ V ใบนี้เสมอ (แม้ V ถูกยกเลิกด้วยแหล่งอื่นอยู่แล้ว) / แอนตี้ไวรัส+ ยังคงอยู่จนจบ Turn
+//  3) V ที่ไม่ถูกยกเลิกทำงาน: กลุ่ม 1 และ โคตรไวรัส/+ เข้าคิวรอ Movement ใบถัดไป / แอนตี้ไวรัส ตั้งโล่ใบถัดไป / แอนตี้ไวรัส+ ตั้งโล่ทั้ง Turn
+//
+// สถานะ = { pending: [{ uid, typeId, ownerIndex }], blockNext: { uid, ownerIndex } | null, blockTurn: { uid, ownerIndex } | null }
+
+import { getVirusType } from "../cards/virusCards.js";
+import {
+  MOVEMENT_MODIFIER_IDS,
+  applyVirusModifiers,
+  isMovementModifier,
+} from "./withModifiers.js";
+
+// Virus ที่ยกเลิก Movement ใบถัดไป
+export const CANCEL_MOVEMENT_IDS = ["mega-virus", "mega-virus-plus"];
+
+// Virus ที่ตั้งโล่กัน Virus
+export const SHIELD_IDS = ["anti-virus", "anti-virus-plus"];
+
+// Virus ทั้งหมดที่แนบกับ Movement ได้แล้ว (น็อตหลุดยังไม่ทำ)
+export const ATTACHABLE_VIRUS_IDS = [
+  ...MOVEMENT_MODIFIER_IDS,
+  ...CANCEL_MOVEMENT_IDS,
+  ...SHIELD_IDS,
+];
+
+export function isAttachableVirus(typeId) {
+  return ATTACHABLE_VIRUS_IDS.includes(typeId);
+}
+
+// Virus ที่ผลเข้าคิวรอ Movement ใบถัดไป (ส่วนที่เหลือคือโล่)
+function isQueued(typeId) {
+  return isMovementModifier(typeId) || CANCEL_MOVEMENT_IDS.includes(typeId);
+}
+
+const labelOf = (typeId) => getVirusType(typeId)?.label ?? typeId;
+
+export function createVirusState() {
+  return { pending: [], blockNext: null, blockTurn: null };
+}
+
+// จบ Turn (รอบเกม): แอนตี้ไวรัส+ หมดอายุ ส่วนคิวและแอนตี้ไวรัส (ใบถัดไป) ยังอยู่
+export function endTurnRound(state) {
+  return { ...state, blockTurn: null };
+}
+
+// เล่น Movement 1 คำสั่ง พร้อม (หรือไม่มี) Virus ที่แนบ
+//  attached = { uid, typeId } หรือ null (ต้องเป็น Virus ที่ isAttachableVirus ไม่เช่นนั้น throw)
+// คืนค่า:
+//  {
+//    state,              สถานะใหม่ (ไม่แก้ของเดิม)
+//    command,            คำสั่งที่ต้องเอาไปเดินจริง (null ถ้า Movement ถูกยกเลิก → ผู้เรียกไม่ต้องเรียกเอนจินเดิน)
+//    movementCancelled,  true เมื่อโคตรไวรัส/โคตรไวรัส+ ยกเลิก Movement ใบนี้
+//    applied,            Virus ที่ค้างในคิวและทำงานกับ Movement ใบนี้ ตามลำดับคิว:
+//                        [{ uid, typeId, label, ownerIndex, changed, effect }]
+//                        effect = "modify" (กลุ่ม 1) | "cancel-movement" | "cancel-movement-and-virus" | "overridden" (กลุ่ม 1 ที่ Movement ถูกยกเลิกอยู่แล้ว)
+//    virus,              null (ไม่ได้แนบ) หรือ { uid, typeId, label, cancelled, cancelledBy: [{ typeId, label, uid, ownerIndex }] }
+//  }
+export function playWithVirus(state, command, attached, ownerIndex) {
+  if (attached && !isAttachableVirus(attached.typeId)) {
+    throw new Error(`Virus not supported yet: ${attached.typeId}`);
+  }
+
+  // 1) Virus ที่ค้างในคิวทำงานกับ Movement ใบนี้
+  const movementCancelled = state.pending.some((item) =>
+    CANCEL_MOVEMENT_IDS.includes(item.typeId),
+  );
+  let finalCommand = null;
+  let applied;
+  if (movementCancelled) {
+    applied = state.pending.map((item) => ({
+      uid: item.uid,
+      typeId: item.typeId,
+      label: labelOf(item.typeId),
+      ownerIndex: item.ownerIndex,
+      changed: !isMovementModifier(item.typeId),
+      effect: isMovementModifier(item.typeId)
+        ? "overridden"
+        : item.typeId === "mega-virus-plus"
+          ? "cancel-movement-and-virus"
+          : "cancel-movement",
+    }));
+  } else {
+    // ไม่มีตัวยกเลิก: ทุกใบในคิวเป็นกลุ่ม 1 ปรับคำสั่งตามลำดับ
+    const result = applyVirusModifiers(
+      command,
+      state.pending.map((item) => item.typeId),
+    );
+    finalCommand = result.command;
+    applied = state.pending.map((item, index) => ({
+      uid: item.uid,
+      typeId: item.typeId,
+      label: result.applied[index].label,
+      ownerIndex: item.ownerIndex,
+      changed: result.applied[index].changed,
+      effect: "modify",
+    }));
+  }
+
+  // 2) Virus ที่แนบ: ถูกยกเลิกหรือไม่
+  let virus = null;
+  let blockNext = state.blockNext;
+  if (attached) {
+    const cancelledBy = [];
+    for (const item of state.pending) {
+      if (item.typeId === "mega-virus-plus") {
+        cancelledBy.push({
+          typeId: item.typeId,
+          label: labelOf(item.typeId),
+          uid: item.uid,
+          ownerIndex: item.ownerIndex,
+        });
+      }
+    }
+    if (state.blockTurn) {
+      cancelledBy.push({
+        typeId: "anti-virus-plus",
+        label: labelOf("anti-virus-plus"),
+        uid: state.blockTurn.uid,
+        ownerIndex: state.blockTurn.ownerIndex,
+      });
+    }
+    if (state.blockNext) {
+      cancelledBy.push({
+        typeId: "anti-virus",
+        label: labelOf("anti-virus"),
+        uid: state.blockNext.uid,
+        ownerIndex: state.blockNext.ownerIndex,
+      });
+      blockNext = null; // Virus ใบถัดไปมาถึงแล้ว โล่ใบนี้หมดไป
+    }
+    virus = {
+      uid: attached.uid,
+      typeId: attached.typeId,
+      label: labelOf(attached.typeId),
+      cancelled: cancelledBy.length > 0,
+      cancelledBy,
+    };
+  }
+
+  // 3) Virus ที่ไม่ถูกยกเลิกทำงาน (เข้าคิว / ตั้งโล่)
+  let pending = [];
+  let blockTurn = state.blockTurn;
+  if (virus && !virus.cancelled) {
+    const entry = { uid: virus.uid, typeId: virus.typeId, ownerIndex };
+    if (isQueued(virus.typeId)) {
+      pending = [entry];
+    } else if (virus.typeId === "anti-virus") {
+      blockNext = { uid: virus.uid, ownerIndex };
+    } else {
+      blockTurn = { uid: virus.uid, ownerIndex };
+    }
+  }
+
+  return {
+    state: { pending, blockNext, blockTurn },
+    command: finalCommand,
+    movementCancelled,
+    applied,
+    virus,
+  };
+}

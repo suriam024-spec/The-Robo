@@ -1,12 +1,12 @@
 // M2: แผงตาของผู้เล่น (เริ่มตา / เปิด-ซ่อน Hand และ Secret Mission / จบตา)
 // M4.1: Hand แสดง Movement Cards จริง กดเล่นได้ 1 ใบต่อตา + แสดงผลการเดินและกล่องเลือกปลายทาง Hole (แทนแผงทดสอบเดิม)
 // M4.2: Hand แสดง Virus Cards จริง (ชื่อ / WITH-HACK / ข้อความย่อ) + ปุ่มสลับใต้กอง ตาละ 1 ครั้ง
-// M4.3 กลุ่ม 1: Virus ที่ทำงานแล้ว (ขาหัก / ขาหัก+ / ย้อนรอย / กระโดด) กดแนบกับ Movement ของตาได้ 1 ใบ
-//   + กล่อง "VIRUS ที่รอผล" (ทุกคนเห็น) แสดง Virus ที่จะไปติดกับ Movement ใบถัดไป
+// M4.3 กลุ่ม 1-2: Virus ที่ทำงานแล้ว (ขาหัก / ขาหัก+ / ย้อนรอย / กระโดด / โคตรไวรัส / โคตรไวรัส+ / แอนตี้ไวรัส / แอนตี้ไวรัส+)
+//   กดแนบกับ Movement ของตาได้ 1 ใบ + กล่อง "VIRUS ที่รอผล" (ทุกคนเห็น) แสดง Virus ที่จะไปติดกับ Movement ใบถัดไป และโล่กัน Virus
 import { CRASH_LIMIT } from '../../data/constants.js'
 import { MOVEMENT_HAND_SIZE, getCardCommand } from '../../game/cards/movementCards.js'
 import { VIRUS_HAND_SIZE, getVirusType } from '../../game/cards/virusCards.js'
-import { isMovementModifier } from '../../game/viruses/withModifiers.js'
+import { isAttachableVirus } from '../../game/viruses/virusPlay.js'
 import { describeCell, describeCommand, describeLastMove } from '../../utils/describe.js'
 
 function TurnPanel({
@@ -28,7 +28,7 @@ function TurnPanel({
   virusDrawCount,
   virusDiscardCount,
   virusSwapped,
-  pendingViruses,
+  virusPlay,
   attachedVirusUid,
   cardLog,
   onStartTurn,
@@ -49,6 +49,17 @@ function TurnPanel({
   // Virus ที่แนบกับ Movement ของตานี้ (ถ้ามี) — ใช้แสดงข้อความเตือนใต้การ์ด Movement
   const attachedCard = virusHand.find((item) => item.uid === attachedVirusUid) ?? null
   const attachedType = attachedCard ? getVirusType(attachedCard.typeId) : null
+  // ข้อความบอกว่า Virus ที่แนบไว้จะมีผลกับอะไร (ผลไม่ได้เกิดกับ Movement ของตานี้ ยกเว้นที่แนบแล้วถูกยกเลิก)
+  const attachedNote = !attachedCard
+    ? ''
+    : attachedCard.typeId === 'anti-virus'
+      ? 'จะกัน Virus ใบถัดไปที่ถูกใช้ (ไม่ใช่ใบที่แนบตานี้)'
+      : attachedCard.typeId === 'anti-virus-plus'
+        ? 'จะกัน Virus ทุกใบที่ใช้หลังจากนี้จนจบ Turn'
+        : 'ผลจะไปติด Movement ใบถัดไป (ไม่ใช่ใบที่เล่นตานี้)'
+  const hasVirusPlayItems =
+    virusPlay.pending.length > 0 || virusPlay.blockNext !== null || virusPlay.blockTurn !== null
+  const ownerName = (index) => players[index]?.name ?? '?'
 
   return (
     <section className="turn-panel" aria-labelledby="turn-title">
@@ -112,20 +123,30 @@ function TurnPanel({
 
           <div className="private-card">
             <div className="private-card-title">
-              VIRUS ที่รอผล <span>· ติดกับ Movement ใบถัดไป</span>
+              VIRUS ที่รอผล <span>· ติดกับ Movement ใบถัดไป / โล่กัน Virus</span>
             </div>
-            {pendingViruses.length === 0 ? (
+            {!hasVirusPlayItems ? (
               <p className="private-note">ไม่มี</p>
             ) : (
               <ul className="card-row">
-                {pendingViruses.map((item) => {
+                {virusPlay.pending.map((item) => {
                   const type = getVirusType(item.typeId)
                   return (
                     <li className="game-card virus-card" key={item.uid}>
-                      {type ? type.label : item.typeId} · จาก {players[item.ownerIndex]?.name ?? '?'}
+                      {type ? type.label : item.typeId} · จาก {ownerName(item.ownerIndex)}
                     </li>
                   )
                 })}
+                {virusPlay.blockNext && (
+                  <li className="game-card virus-card" key={virusPlay.blockNext.uid}>
+                    แอนตี้ไวรัส · จาก {ownerName(virusPlay.blockNext.ownerIndex)} · Virus ใบถัดไปไม่ทำงาน
+                  </li>
+                )}
+                {virusPlay.blockTurn && (
+                  <li className="game-card virus-card" key={virusPlay.blockTurn.uid}>
+                    แอนตี้ไวรัส+ · จาก {ownerName(virusPlay.blockTurn.ownerIndex)} · Virus ทุกใบไม่ทำงานจนจบ Turn
+                  </li>
+                )}
               </ul>
             )}
           </div>
@@ -165,7 +186,7 @@ function TurnPanel({
 
               {attachedType && !cardPlayed && (
                 <p className="private-note">
-                  แนบ {attachedType.label} ไว้แล้ว: ผลจะไปติด Movement ใบถัดไป (ไม่ใช่ใบที่เล่นตานี้)
+                  แนบ {attachedType.label} ไว้แล้ว: {attachedNote}
                 </p>
               )}
 
@@ -187,7 +208,7 @@ function TurnPanel({
                           {type ? ` · ${type.kind}` : ''}
                         </div>
                         <p className="private-note">{type ? type.summary : ''}</p>
-                        {isMovementModifier(card.typeId) ? (
+                        {isAttachableVirus(card.typeId) ? (
                           <button
                             className={`toggle-button ${attachedVirusUid === card.uid ? 'open' : ''}`}
                             type="button"

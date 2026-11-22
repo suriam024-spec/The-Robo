@@ -58,7 +58,7 @@ import {
   validateVirusCounts,
 } from './game/cards/virusCards.js'
 import { createCardState, playCard, refillHand, swapUnderDeck, topUpHand } from './game/cards/deck.js'
-import { isMovementModifier, playMovementWithVirus } from './game/viruses/withModifiers.js'
+import { createVirusState, endTurnRound, isAttachableVirus, playWithVirus } from './game/viruses/virusPlay.js'
 import { createDefaultSetupPlayers, getNextIndex, getTurnOrder } from './game/players.js'
 import { getDirectionInfo } from './utils/describe.js'
 
@@ -126,9 +126,9 @@ function App() {
   const [virusState, setVirusState] = useState(null) // { drawPile, discardPile, hands } (null ก่อนเริ่มเกม)
   const [virusSwapped, setVirusSwapped] = useState(false)
 
-  // Virus WITH กลุ่มปรับการเดิน (M4.3): คิว Virus ที่รอติดกับ Movement ใบถัดไป [{ uid, typeId, ownerIndex }]
+  // Virus WITH กลุ่ม 1-2 (M4.3): สถานะผลของ Virus ที่รอ { pending: คิวที่รอติดกับ Movement ใบถัดไป, blockNext: โล่แอนตี้ไวรัส, blockTurn: โล่แอนตี้ไวรัส+ }
   // และ Virus ที่ผู้เล่นเลือกแนบกับ Movement ของตานี้ (uid ของการ์ดในมือ) — ใช้ตอนกดเล่น Movement เท่านั้น
-  const [pendingViruses, setPendingViruses] = useState([])
+  const [virusPlay, setVirusPlay] = useState(createVirusState)
   const [attachedVirusUid, setAttachedVirusUid] = useState(null)
 
   // Obstacle Setup (M3.2)
@@ -220,7 +220,7 @@ function App() {
     setCardLog('')
     setVirusState(null)
     setVirusSwapped(false)
-    setPendingViruses([])
+    setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
   }
 
@@ -232,8 +232,9 @@ function App() {
   }
 
   // เดิน Robo ตามคำสั่งของการ์ดที่เล่น (ตรรกะการเดินเป็นของเดิมทั้งหมด)
-  // command = คำสั่งที่เดินจริง (อาจถูก Virus ปรับแล้ว) / info = { viruses: [Virus ที่ทำงานกับคำสั่งนี้] } ไว้แสดงผลเท่านั้น
-  function runMovement(command, info = { viruses: [] }) {
+  // command = คำสั่งที่เดินจริง (อาจถูก Virus ปรับแล้ว)
+  // info = { viruses: [Virus ที่ทำงานกับคำสั่งนี้], attached: ข้อมูล Virus ที่แนบแต่ถูกยกเลิก หรือ null } ไว้แสดงผลเท่านั้น
+  function runMovement(command, info = { viruses: [], attached: null }) {
     const result = applyMovementCommand(robo, command, boardSize, placedObstacles)
     setRobo(result.robo)
     // ตกแมพ (crashed) และพังจาก Destroyer (destroyed) นับ Crash +1 ร่วมกัน (OWNER ตัดสิน D2)
@@ -256,6 +257,8 @@ function App() {
       reversed: command.reverse === true,
       jumped: command.jump === true,
       viruses: info.viruses,
+      attached: info.attached,
+      cancelled: false,
       stepsTaken: result.stepsTaken,
       crashed: result.crashed,
       blocked: result.blocked,
@@ -280,35 +283,74 @@ function App() {
     const command = card ? getCardCommand(card) : null
     if (!command) return
 
-    // Virus ที่ผู้เล่นแนบ (ถ้ามี): Virus ที่ค้างอยู่ทำงานกับ Movement นี้ก่อน แล้วใบที่แนบเข้าคิวรอ Movement ใบถัดไป (Movement → Virus)
+    // Virus ที่ผู้เล่นแนบ (ถ้ามี): Virus ที่ค้างอยู่ทำงานกับ Movement นี้ก่อน แล้ว Virus ที่แนบถูกตรวจว่าถูกยกเลิกหรือไม่
+    // ถ้าไม่ถูกยกเลิกจึงเข้าคิว/ตั้งโล่ (Movement → Virus)
     const attachedCard =
       virusState && attachedVirusUid
         ? (virusState.hands[currentIndex].find((item) => item.uid === attachedVirusUid) ?? null)
         : null
-    const withVirus = playMovementWithVirus(pendingViruses, command, attachedCard, currentIndex)
+    const withVirus = playWithVirus(virusPlay, command, attachedCard, currentIndex)
 
     const played = playCard(cardState, currentIndex, cardUid)
     setCardState(played.state)
     setCardPlayed(true)
     if (attachedCard) {
-      // Virus ที่แนบไปกองทิ้ง (ผลของมันรอในคิว) และจะถูกจั่วเติมให้ครบ 2 ใบตอนจบตา
+      // Virus ที่แนบไปกองทิ้ง (แม้ถูกยกเลิก) และจะถูกจั่วเติมให้ครบ 2 ใบตอนจบตา
       setVirusState(playCard(virusState, currentIndex, attachedCard.uid).state)
     }
-    setPendingViruses(withVirus.pending)
+    setVirusPlay(withVirus.state)
     setAttachedVirusUid(null)
-    runMovement(withVirus.command, {
-      viruses: withVirus.applied.map((item) => ({
-        ...item,
-        ownerName: players[item.ownerIndex]?.name ?? '?',
-      })),
-    })
+
+    const nameOf = (index) => players[index]?.name ?? '?'
+    const info = {
+      viruses: withVirus.applied.map((item) => ({ ...item, ownerName: nameOf(item.ownerIndex) })),
+      attached:
+        withVirus.virus && withVirus.virus.cancelled
+          ? {
+              label: withVirus.virus.label,
+              cancelledBy: withVirus.virus.cancelledBy.map((item) => ({
+                ...item,
+                ownerName: nameOf(item.ownerIndex),
+              })),
+            }
+          : null,
+    }
+
+    if (withVirus.movementCancelled) {
+      // Movement ถูกยกเลิกทั้งใบ (โคตรไวรัส / โคตรไวรัส+): ไม่เรียกตัวเดิน Robo อยู่ที่เดิมและ Magnet ไม่ทำงานจากการ์ดใบนี้
+      setLastMove({
+        label: command.label,
+        cancelled: true,
+        steps: 0,
+        turn: 'NONE',
+        reversed: false,
+        jumped: false,
+        viruses: info.viruses,
+        attached: info.attached,
+        stepsTaken: 0,
+        crashed: false,
+        blocked: false,
+        returnedToStart: false,
+        stoppedBy: null,
+        destroyed: false,
+        extraSteps: 0,
+        retreatSteps: 0,
+        bounces: [],
+        warp: null,
+        pendingWarp: false,
+        magnetEvents: [],
+        facingAfterTurn: robo.facing,
+      })
+    } else {
+      runMovement(withVirus.command, info)
+    }
   }
 
-  // เลือก/ยกเลิก Virus ที่จะแนบกับ Movement ของตานี้ (แนบได้ตาละ 1 ใบ เฉพาะ Virus ที่ทำงานแล้ว และก่อนเล่น Movement)
+  // เลือก/ยกเลิก Virus ที่จะแนบกับ Movement ของตานี้ (แนบได้ตาละ 1 ใบ เฉพาะ Virus ที่ทำงานแล้ว (กลุ่ม 1-2) และก่อนเล่น Movement)
   function handleToggleAttachVirus(cardUid) {
     if (!virusState || cardPlayed || pendingWarp) return
     const card = virusState.hands[currentIndex].find((item) => item.uid === cardUid)
-    if (!card || !isMovementModifier(card.typeId)) return
+    if (!card || !isAttachableVirus(card.typeId)) return
     setAttachedVirusUid(attachedVirusUid === cardUid ? null : cardUid)
   }
 
@@ -448,7 +490,7 @@ function App() {
     setCardLog('')
     setVirusState(createCardState(buildVirusDeck(virusCounts), readyPlayers.length, VIRUS_HAND_SIZE))
     setVirusSwapped(false)
-    setPendingViruses([])
+    setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
     setPlayers(readyPlayers)
     setFirstPlayerIndex(randomFirst)
@@ -481,7 +523,7 @@ function App() {
     setCardLog('')
     setVirusState(buildScenarioVirusState(scenario, readyPlayers.length))
     setVirusSwapped(false)
-    setPendingViruses([])
+    setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
     setPlayers(readyPlayers)
     setFirstPlayerIndex(0)
@@ -573,10 +615,11 @@ function App() {
     const step = turnDirectionInfo.step
     const nextIndex = getNextIndex(currentIndex, players.length, step)
 
-    // ตัวแทนชั่วคราวของ "จบรอบเกม" (M3): ผู้เล่นคนสุดท้ายของรอบกดจบตา → ลดตัวนับชำรุดลง 1
+    // ตัวแทนชั่วคราวของ "จบรอบเกม" (M3): ผู้เล่นคนสุดท้ายของรอบกดจบตา → ลดตัวนับชำรุดลง 1 และแอนตี้ไวรัส+ หมดอายุ
     // จะย้ายไปผูกกับระบบรอบจริงใน M5
     if (nextIndex === firstPlayerIndex) {
       setPlacedObstacles(tickDamage(placedObstacles))
+      setVirusPlay(endTurnRound(virusPlay)) // แอนตี้ไวรัส+ หมดอายุตอนจบ Turn (โล่แอนตี้ไวรัสใบถัดไปและคิวยังอยู่)
     }
 
     setTurnActive(false)
@@ -748,7 +791,7 @@ function App() {
               virusDrawCount={virusState ? virusState.drawPile.length : 0}
               virusDiscardCount={virusState ? virusState.discardPile.length : 0}
               virusSwapped={virusSwapped}
-              pendingViruses={pendingViruses}
+              virusPlay={virusPlay}
               attachedVirusUid={attachedVirusUid}
               cardLog={cardLog}
               onStartTurn={handleStartTurn}
