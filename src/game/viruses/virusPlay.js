@@ -9,6 +9,8 @@
 //  Q4 แอนตี้ไวรัส+: Virus ทุกใบที่ถูกใช้หลังจากนี้จนจบ Turn (ของทุกคน) ไม่ทำงาน ผลที่ค้างอยู่ก่อนหน้าไม่ถูกยกเลิก
 //     หมดอายุตอนจบ Turn (ผู้เรียกเรียก endTurnRound ตอนจบรอบเกม — ตัวแทนชั่วคราวจนถึง M5)
 //  น็อตหลุด: ยังไม่ทำ (OWNER ขอคุยเพิ่มตอน M5)
+//  กลุ่ม 3 (ซ่อม/ทำให้ชำรุด Obstacle — obstacleVirus.js): ผลเกิดทันทีหลัง Movement ของผู้ใช้ จึงไม่เข้าคิว/ไม่ตั้งโล่
+//     แต่ยังถูกยกเลิกได้เหมือนใบอื่น ถ้าไม่ถูกยกเลิก playWithVirus คืน immediate ให้ผู้เรียกไปสั่งทำงาน (ดู turn/playResolution.js)
 //
 // ลำดับตอนผู้เล่นเล่น Movement M พร้อม Virus V (หรือไม่แนบ V) — Movement → Virus:
 //  1) Virus ที่ค้างในคิวทำงานกับ M: โคตรไวรัส/โคตรไวรัส+ ยกเลิก M ทั้งใบ มิฉะนั้น ขาหัก/ขาหัก+/ย้อนรอย/กระโดด ปรับ M
@@ -19,6 +21,7 @@
 // สถานะ = { pending: [{ uid, typeId, ownerIndex }], blockNext: { uid, ownerIndex } | null, blockTurn: { uid, ownerIndex } | null }
 
 import { getVirusType } from "../cards/virusCards.js";
+import { OBSTACLE_VIRUS_IDS } from "./obstacleVirus.js";
 import {
   MOVEMENT_MODIFIER_IDS,
   applyVirusModifiers,
@@ -31,15 +34,19 @@ export const CANCEL_MOVEMENT_IDS = ["mega-virus", "mega-virus-plus"];
 // Virus ที่ตั้งโล่กัน Virus
 export const SHIELD_IDS = ["anti-virus", "anti-virus-plus"];
 
-// Virus ทั้งหมดที่แนบกับ Movement ได้แล้ว (น็อตหลุดยังไม่ทำ)
+// Virus ที่ผลผ่านคิว/โล่ (กลุ่ม 1-2) — ใช้ในการทดสอบกลุ่ม 1-2
 export const ATTACHABLE_VIRUS_IDS = [
   ...MOVEMENT_MODIFIER_IDS,
   ...CANCEL_MOVEMENT_IDS,
   ...SHIELD_IDS,
 ];
 
+// Virus ที่มีผลทันทีหลัง Movement (กลุ่ม 3: ซ่อม/ทำให้ชำรุด Obstacle)
+export const IMMEDIATE_VIRUS_IDS = OBSTACLE_VIRUS_IDS;
+
+// Virus ทั้งหมดที่แนบกับ Movement ได้แล้ว (กลุ่ม 1-3) น็อตหลุดและใบอื่นยังไม่ทำ
 export function isAttachableVirus(typeId) {
-  return ATTACHABLE_VIRUS_IDS.includes(typeId);
+  return ATTACHABLE_VIRUS_IDS.includes(typeId) || IMMEDIATE_VIRUS_IDS.includes(typeId);
 }
 
 // Virus ที่ผลเข้าคิวรอ Movement ใบถัดไป (ส่วนที่เหลือคือโล่)
@@ -69,6 +76,7 @@ export function endTurnRound(state) {
 //                        [{ uid, typeId, label, ownerIndex, changed, effect }]
 //                        effect = "modify" (กลุ่ม 1) | "cancel-movement" | "cancel-movement-and-virus" | "overridden" (กลุ่ม 1 ที่ Movement ถูกยกเลิกอยู่แล้ว)
 //    virus,              null (ไม่ได้แนบ) หรือ { uid, typeId, label, cancelled, cancelledBy: [{ typeId, label, uid, ownerIndex }] }
+//    immediate,          null หรือ { uid, typeId, ownerIndex } เมื่อ Virus กลุ่ม 3 ที่แนบไม่ถูกยกเลิก (ผู้เรียกต้องสั่งให้ทำงานทันทีหลัง Movement)
 //  }
 export function playWithVirus(state, command, attached, ownerIndex) {
   if (attached && !isAttachableVirus(attached.typeId)) {
@@ -155,9 +163,12 @@ export function playWithVirus(state, command, attached, ownerIndex) {
   // 3) Virus ที่ไม่ถูกยกเลิกทำงาน (เข้าคิว / ตั้งโล่)
   let pending = [];
   let blockTurn = state.blockTurn;
+  let immediate = null;
   if (virus && !virus.cancelled) {
     const entry = { uid: virus.uid, typeId: virus.typeId, ownerIndex };
-    if (isQueued(virus.typeId)) {
+    if (IMMEDIATE_VIRUS_IDS.includes(virus.typeId)) {
+      immediate = entry;
+    } else if (isQueued(virus.typeId)) {
       pending = [entry];
     } else if (virus.typeId === "anti-virus") {
       blockNext = { uid: virus.uid, ownerIndex };
@@ -172,5 +183,6 @@ export function playWithVirus(state, command, attached, ownerIndex) {
     movementCancelled,
     applied,
     virus,
+    immediate,
   };
 }

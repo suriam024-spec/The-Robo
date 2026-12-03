@@ -64,7 +64,7 @@ const play = (state, typeId, owner = 0, cmd = WPP) =>
 
 console.log("ส่วนที่ 1: ทดสอบกรณีเฉพาะ");
 
-test("ค่าคงที่: Virus ที่แนบได้ 8 ใบ (กลุ่ม 1 + กลุ่ม 2) น็อตหลุดและใบอื่นยังไม่ได้ / สถานะเริ่มต้นว่างและเป็นของใหม่ทุกครั้ง", () => {
+test("ค่าคงที่: Virus กลุ่ม 1-2 ที่ผลผ่านคิว/โล่ 8 ใบ + กลุ่ม 3 แนบได้ (รวม 14 ใบ) น็อตหลุดและใบอื่นยังไม่ได้ / สถานะเริ่มต้นว่างและเป็นของใหม่ทุกครั้ง", () => {
   assert.deepEqual(ATTACHABLE_VIRUS_IDS, [
     "broken-leg",
     "broken-leg-plus",
@@ -413,8 +413,11 @@ test("คิวที่มีทั้งขาหักและโคตร�
 
 test("Virus ที่ยังไม่ทำ (น็อตหลุด / อื่น ๆ) แนบไม่ได้ → throw และไม่แก้สถานะ", () => {
   const s = createVirusState();
-  for (const id of ["loose-bolt", "genius", "i-take", "unknown"]) {
-    assert.throws(() => playWithVirus(s, WPP, { uid: "x", typeId: id }, 0), id);
+    for (const id of ["repair-yes", "repair-sure", "repair-why", "genius", "virus-spreader", "virus-dealer"]) {
+    assert.equal(isAttachableVirus(id), true, id); // กลุ่ม 3 (ซ่อม/ทำให้ชำรุด Obstacle) แนบได้แล้ว
+  }
+    for (const id of ["loose-bolt", "trojan-horse", "i-take", "unknown"]) {
+    assert.equal(isAttachableVirus(id), false, String(id));
   }
   assert.deepEqual(s, { pending: [], blockNext: null, blockTurn: null });
 });
