@@ -66,29 +66,16 @@ console.log("ส่วนที่ 1: ทดสอบกรณีเฉพาะ
 
 test("ค่าคงที่: Virus กลุ่ม 1-2 ที่ผลผ่านคิว/โล่ 8 ใบ + กลุ่ม 3 แนบได้ (รวม 14 ใบ) น็อตหลุดและใบอื่นยังไม่ได้ / สถานะเริ่มต้นว่างและเป็นของใหม่ทุกครั้ง", () => {
   assert.deepEqual(ATTACHABLE_VIRUS_IDS, [
-    "broken-leg",
-    "broken-leg-plus",
-    "backtrack",
-    "jump",
-    "mega-virus",
-    "mega-virus-plus",
-    "anti-virus",
-    "anti-virus-plus",
+    "broken-leg", "broken-leg-plus", "backtrack", "jump",
+    "mega-virus", "mega-virus-plus", "anti-virus", "anti-virus-plus",
   ]);
   assert.deepEqual(CANCEL_MOVEMENT_IDS, ["mega-virus", "mega-virus-plus"]);
   assert.deepEqual(SHIELD_IDS, ["anti-virus", "anti-virus-plus"]);
-  for (const id of ATTACHABLE_VIRUS_IDS)
-    assert.equal(isAttachableVirus(id), true, id);
-  for (const id of [
-    "loose-bolt",
-    "genius",
-    "i-take",
-    "repair-yes",
-    "virus-spreader",
-    "trojan-horse",
-    "",
-    undefined,
-  ]) {
+  for (const id of ATTACHABLE_VIRUS_IDS) assert.equal(isAttachableVirus(id), true, id);
+  for (const id of ["repair-yes", "repair-sure", "repair-why", "genius", "virus-spreader", "virus-dealer"]) {
+    assert.equal(isAttachableVirus(id), true, id); // กลุ่ม 3 (ซ่อม/ทำให้ชำรุด Obstacle) แนบได้แล้ว
+  }
+  for (const id of ["loose-bolt", "i-take", "swap-with-me", "swap-with-me-now", "send-virus", "super-spy", "trojan-horse", "", undefined]) {
     assert.equal(isAttachableVirus(id), false, String(id));
   }
   const a = createVirusState();
