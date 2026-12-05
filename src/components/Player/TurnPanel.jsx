@@ -3,11 +3,22 @@
 // M4.2: Hand แสดง Virus Cards จริง (ชื่อ / WITH-HACK / ข้อความย่อ) + ปุ่มสลับใต้กอง ตาละ 1 ครั้ง
 // M4.3 กลุ่ม 1-2: Virus ที่ทำงานแล้ว (ขาหัก / ขาหัก+ / ย้อนรอย / กระโดด / โคตรไวรัส / โคตรไวรัส+ / แอนตี้ไวรัส / แอนตี้ไวรัส+)
 //   กดแนบกับ Movement ของตาได้ 1 ใบ + กล่อง "VIRUS ที่รอผล" (ทุกคนเห็น) แสดง Virus ที่จะไปติดกับ Movement ใบถัดไป และโล่กัน Virus
+// M4.3 กลุ่ม 3 (ชุด B): Virus ซ่อม/ทำให้ชำรุด Obstacle แนบได้เช่นกัน ผลเกิดทันทีหลัง Movement ของตานี้ (ข้อความเตือนใต้การ์ด) + บอกเมื่อผลรอเลือกปลายทาง Hole
 import { CRASH_LIMIT } from '../../data/constants.js'
 import { MOVEMENT_HAND_SIZE, getCardCommand } from '../../game/cards/movementCards.js'
 import { VIRUS_HAND_SIZE, getVirusType } from '../../game/cards/virusCards.js'
 import { isAttachableVirus } from '../../game/viruses/virusPlay.js'
 import { describeCell, describeCommand, describeLastMove } from '../../utils/describe.js'
+
+// ข้อความบอกผลของ Virus กลุ่ม 3 ที่แนบไว้ (ผลเกิดทันทีหลัง Movement ตานี้ ที่ตำแหน่งสุดท้ายของ Robo)
+const IMMEDIATE_VIRUS_NOTES = {
+  'repair-yes': 'ซ่อม Obstacle ที่ชำรุดใต้ Robo ให้เต็ม แล้วทำงานเหมือน Robo เพิ่งก้าวลงช่องนั้น',
+  'repair-sure': 'ซ่อม Obstacle ที่ชำรุดใต้ Robo แต่ยังไม่ทำงานใน Turn นี้ (ตัวนับเหลือ 1)',
+  'repair-why': 'ซ่อม Obstacle ที่ชำรุดใน 8 ช่องรอบ Robo ให้เต็ม มีผลทำงานทันทีเฉพาะ Magnet',
+  genius: 'ซ่อม Obstacle ที่ชำรุดใน 8 ช่องรอบ Robo แต่ยังไม่ทำงานใน Turn นี้ (ตัวนับเหลือ 1)',
+  'virus-spreader': 'ทำให้ Obstacle ใต้ Robo ชำรุด',
+  'virus-dealer': 'ทำให้ Obstacle ใน 8 ช่องรอบ Robo ชำรุด',
+}
 
 function TurnPanel({
   players,
@@ -56,7 +67,9 @@ function TurnPanel({
       ? 'จะกัน Virus ใบถัดไปที่ถูกใช้ (ไม่ใช่ใบที่แนบตานี้)'
       : attachedCard.typeId === 'anti-virus-plus'
         ? 'จะกัน Virus ทุกใบที่ใช้หลังจากนี้จนจบ Turn'
-        : 'ผลจะไปติด Movement ใบถัดไป (ไม่ใช่ใบที่เล่นตานี้)'
+        : IMMEDIATE_VIRUS_NOTES[attachedCard.typeId]
+          ? `ผลเกิดทันทีหลัง Movement ตานี้: ${IMMEDIATE_VIRUS_NOTES[attachedCard.typeId]}`
+          : 'ผลจะไปติด Movement ใบถัดไป (ไม่ใช่ใบที่เล่นตานี้)'
   const hasVirusPlayItems =
     virusPlay.pending.length > 0 || virusPlay.blockNext !== null || virusPlay.blockTurn !== null
   const ownerName = (index) => players[index]?.name ?? '?'
@@ -271,6 +284,14 @@ function TurnPanel({
                   Robo ก้าวเข้า The Hole ที่ {describeCell(pendingWarp.row, pendingWarp.col)}
                   เลือกปลายทางที่จะวาร์ปไป (ช่องที่เลือกได้ถูกไฮไลต์บนกระดาน)
                 </p>
+                {pendingWarp.source === 'virus' && (
+                  <p className="warp-note">Hole นี้เกิดจากผลของ Virus ที่แนบกับ Movement ตานี้</p>
+                )}
+                {lastMove?.virusDeferred && (
+                  <p className="warp-note">
+                    {lastMove.virusDeferred.label} (จาก {lastMove.virusDeferred.ownerName}) จะทำงานต่อหลังเลือกปลายทางเสร็จ
+                  </p>
+                )}
                 <div className="warp-choice-list">
                   {pendingWarp.destinations.map((item) => (
                     <button

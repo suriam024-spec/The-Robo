@@ -2,9 +2,9 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// M4.3 กลุ่ม 2: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Virus ปิดการทำงาน: โคตรไวรัส / โคตรไวรัส+ / แอนตี้ไวรัส / แอนตี้ไวรัส+)
-// สถานการณ์ของกลุ่ม 1 (ขาหัก / ย้อนรอย / กระโดด) ถูกตัดออกแล้ว: ตรรกะล็อกไว้ใน tests/virusEffects.mjs และอยู่ใน git commit 22abc4d
-// (ส่วนของ M4.2 อยู่ใน commit c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
+// M4.3 กลุ่ม 3: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Virus ซ่อม/ทำให้ชำรุด Obstacle: ซ่อมได้ใช่ไหม? / ตัวการแจกไวรัส! / อัจฉริยะ! และผลที่รอเลือก Hole)
+// สถานการณ์ของกลุ่ม 2 (โคตรไวรัส / แอนตี้ไวรัส) ถูกตัดออกแล้ว: ตรรกะล็อกไว้ใน tests/virusBlock.mjs และอยู่ใน git commit d89ea14
+// สถานการณ์ของกลุ่ม 1 อยู่ใน commit 22abc4d (ส่วนของ M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
 // พิกัดที่เขียนในข้อความนับจาก 1 (แถว 1 = บนสุด) ตรงกับที่แสดงบนหน้าจอ
 // พิกัดในข้อมูล (row, col) นับจาก 0 เหมือนในโค้ดเกม ทั้งหมดอยู่บนกระดาน 9x9 (Starting Point = แถว 5 · คอลัมน์ 5)
@@ -25,95 +25,106 @@ const DEFAULT_MOVEMENT_CARDS = {
 const DEFAULT_VIRUS_HAND = ["broken-leg", "anti-virus"];
 const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
-const WALK_PILE = ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"];
+const WALK_PILE = [
+  "walk",
+  "walk",
+  "walk",
+  "walk",
+  "walk",
+  "walk",
+  "walk",
+  "walk",
+];
 const VIRUS_PILE = ["broken-leg", "backtrack", "i-take", "loose-bolt"];
 
 export const DEV_SCENARIOS = [
   {
-    id: "virus-mega",
-    title: "1. โคตรไวรัส / โคตรไวรัส+ (ยกเลิก Movement ใบถัดไป)",
+    id: "virus-repair-yes",
+    title: "1. ซ่อมได้ใช่ไหม? (ซ่อมตัวใต้ Robo แล้วทำงานทันที)",
     summary:
-      "Player 1 แนบ โคตรไวรัส → Movement ของ Player 2 ใช้ไม่ได้ แต่ Virus ที่ Player 2 แนบ (โคตรไวรัส+) ยังทำงาน → Movement และ Virus ของ Player 1 ถูกยกเลิกทั้งคู่ (ใช้ผู้เล่น 2 คนแรก)",
+      "Oil ที่ชำรุดอยู่ข้างหน้า Robo: Player 1 แนบ ซ่อมได้ใช่ไหม? แล้วเดินไปหยุดบน Oil → Oil ถูกซ่อมและทำงานเหมือน Robo เพิ่งก้าวลง (ใช้ผู้เล่น 2 คนแรก)",
     playerCount: 2,
     boardSize: 9,
-    robo: { row: 4, col: 0, facing: "RIGHT" },
-    obstacles: [],
+    robo: { row: 4, col: 1, facing: "RIGHT" },
+    obstacles: [{ typeId: "oil", row: 4, col: 2, damagedTurns: 2 }],
     cards: {
       hands: [
-        ["walk-plus-plus", "walk-plus-plus", "walk", "walk"],
-        ["walk-plus-plus", "walk-plus-plus", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
       ],
       drawPile: WALK_PILE,
       discardPile: [],
     },
     virus: {
       hands: [
-        ["mega-virus", "broken-leg"],
-        ["mega-virus-plus", "genius"],
+        ["repair-yes", "broken-leg"],
+        ["repair-yes", "virus-spreader"],
       ],
       drawPile: VIRUS_PILE,
       discardPile: [],
     },
     steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด โคตรไวรัส แล้วกดการ์ด Walk++",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ โคตรไวรัส+ แล้วเล่น Walk++",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 1 กด เปิด Hand แนบ ขาหัก แล้วเล่น Walk++",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Walk++ (ไม่ต้องแนบ Virus)",
+      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ซ่อมได้ใช่ไหม? (ดูข้อความเตือนใต้การ์ด Movement) แล้วกดการ์ด Walk",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ ซ่อมได้ใช่ไหม? แล้วเล่น Walk (ตอนนี้ไม่มี Obstacle ที่ชำรุดใต้ Robo)",
     ],
     expect: [
-      "ข้อ 1: Robo เดินได้ 3 ช่องไปที่ แถว 5 · คอลัมน์ 4 (Movement ของคนแนบไม่โดนของตัวเอง) / กล่อง VIRUS ที่รอผลขึ้น โคตรไวรัส · จาก Player 1",
-      "ข้อ 2: ผลขึ้นว่า Virus ที่ทำงานกับ Movement นี้: โคตรไวรัส (จาก Player 1) ยกเลิก Movement นี้ → Movement ถูกยกเลิก (ไม่หันและไม่เดิน) · Walk++: ใช้ไม่ได้ (ถูกยกเลิก) · Robo อยู่ที่เดิม ยังหันไปทางขวา / Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 4 / ไม่มีข้อความว่า Virus ที่แนบถูกยกเลิก (โคตรไวรัส ธรรมดาไม่ยกเลิก Virus) / กล่องรอผลเปลี่ยนเป็น โคตรไวรัส+ · จาก Player 2",
-      "ข้อ 3: ผลขึ้นว่า โคตรไวรัส+ (จาก Player 2) ยกเลิก Movement นี้และ Virus ที่แนบ → Movement ถูกยกเลิก ... และท้ายข้อความมี Virus ที่แนบ ขาหัก ถูกยกเลิกโดย โคตรไวรัส+ (จาก Player 2) → ไม่ทำงาน / Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 4 / กล่อง VIRUS ที่รอผลว่าง (ขาหักไม่ถูกเข้าคิว)",
-      "ข้อ 4: Walk++ ปกติ ไม่มีข้อความ Virus: Robo เดินได้ 3 ช่องไปที่ แถว 5 · คอลัมน์ 7 (ไม่โดนขาหัก เพราะขาหักถูกยกเลิกไปแล้ว)",
+      "ข้อ 1: ก่อนกดเล่น ใต้การ์ด Movement ขึ้นข้อความ แนบ ซ่อมได้ใช่ไหม? ไว้แล้ว: ผลเกิดทันทีหลัง Movement ตานี้: ... / หลังกด Walk: Robo ไปที่ แถว 5 · คอลัมน์ 4 (เดินไปหยุดบน Oil ที่ชำรุด แล้ว Oil ถูกซ่อมและทำงาน ทำให้เดินเพิ่ม 1 ช่อง) / ผลท้ายข้อความ: Virus ซ่อมได้ใช่ไหม? (จาก Player 1): ซ่อม The Oil ที่ แถว 5 · คอลัมน์ 3 (ตัวนับชำรุด 2 → 0) → ผลที่ทำงานทันที: ก้าวเข้า Oil ทำให้เดินเพิ่ม 1 ช่อง (Oil ชำรุด 1 อัน) / กล่อง VIRUS ที่รอผลยังว่าง (ผลเกิดทันที ไม่เข้าคิว) / CRASH 0",
+      "ข้อ 2: Robo ไปที่ แถว 5 · คอลัมน์ 5 / ผลท้ายข้อความ: Virus ซ่อมได้ใช่ไหม? (จาก Player 2): ไม่มี Obstacle ที่เป็นเป้าหมาย ไม่เกิดอะไร (Oil ไม่ได้อยู่ใต้ Robo) / การ์ด Virus ถูกใช้ไปแล้วตามปกติ",
     ],
   },
   {
-    id: "virus-anti",
-    title: "2. แอนตี้ไวรัส (Virus ใบถัดไปไม่ทำงาน)",
+    id: "virus-around",
+    title: "2. ตัวการแจกไวรัส! + อัจฉริยะ! (Obstacle ใน 8 ช่องรอบ Robo)",
     summary:
-      "Player 1 แนบ แอนตี้ไวรัส → Virus (ขาหัก+) ที่ Player 2 แนบถูกยกเลิก แต่ Movement ของ Player 2 เดินปกติ แล้วโล่หมดไป Virus ใบต่อไป (ขาหัก) ของ Player 1 กลับมาทำงาน (ใช้ผู้เล่น 2 คนแรก)",
+      "รอบ Robo มี Wall, Scrap, Spring และ Oil ที่ชำรุดอยู่: Player 1 แนบ ตัวการแจกไวรัส! ทำให้ชำรุด แล้ว Player 2 แนบ อัจฉริยะ! ซ่อมกลับแบบไม่ทำงานใน Turn นี้ (ใช้ผู้เล่น 2 คนแรก)",
     playerCount: 2,
     boardSize: 9,
-    robo: { row: 4, col: 0, facing: "RIGHT" },
-    obstacles: [],
+    robo: { row: 4, col: 4, facing: "RIGHT" },
+    obstacles: [
+      { typeId: "wall", row: 3, col: 5 },
+      { typeId: "scrap", row: 3, col: 6 },
+      { typeId: "spring", row: 4, col: 6 },
+      { typeId: "oil", row: 5, col: 5, damagedTurns: 2 },
+    ],
     cards: {
       hands: [
         ["walk", "walk", "walk", "walk"],
-        ["walk-plus-plus", "walk-plus-plus", "walk", "walk"],
+        ["turn-left", "walk", "walk", "walk"],
       ],
       drawPile: WALK_PILE,
       discardPile: [],
     },
     virus: {
       hands: [
-        ["anti-virus", "jump"],
-        ["broken-leg-plus", "genius"],
+        ["virus-dealer", "broken-leg"],
+        ["genius", "anti-virus"],
       ],
       drawPile: VIRUS_PILE,
       discardPile: [],
     },
     steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด แอนตี้ไวรัส แล้วกดการ์ด Walk",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ ขาหัก+ แล้วเล่น Walk++",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 1 กด เปิด Hand (จะมีการ์ด ขาหัก ที่จั่วเติมมา) แนบ ขาหัก แล้วเล่น Walk",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Walk++ (ไม่ต้องแนบ Virus)",
+      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ตัวการแจกไวรัส! แล้วกดการ์ด Walk",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ อัจฉริยะ! แล้วเล่น Turn Left (Robo อยู่ที่เดิม)",
     ],
     expect: [
-      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 2 / กล่อง VIRUS ที่รอผลขึ้น แอนตี้ไวรัส · จาก Player 1 · Virus ใบถัดไปไม่ทำงาน",
-      "ข้อ 2: Robo เดินได้ 3 ช่องเต็ม ไปที่ แถว 5 · คอลัมน์ 5 (Movement ไม่โดนกระทบ) / ผลท้ายข้อความ: Virus ที่แนบ ขาหัก+ ถูกยกเลิกโดย แอนตี้ไวรัส (จาก Player 1) → ไม่ทำงาน / กล่อง VIRUS ที่รอผลว่าง (โล่หมดไปแล้ว ขาหัก+ ไม่เข้าคิว)",
-      "ข้อ 3: Robo ไปที่ แถว 5 · คอลัมน์ 6 / ไม่มีข้อความว่าถูกยกเลิก / กล่อง VIRUS ที่รอผลขึ้น ขาหัก · จาก Player 1 (Virus กลับมาทำงานปกติ)",
-      "ข้อ 4: ผลขึ้นว่า ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น เดิน 2 ช่อง / Robo ไปที่ แถว 5 · คอลัมน์ 8",
+      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 6 / ผลท้ายข้อความ: Virus ตัวการแจกไวรัส! (จาก Player 1): ทำให้ชำรุด The Scrap ที่ แถว 4 · คอลัมน์ 7 (ตัวนับชำรุด 0 → 1) · ทำให้ชำรุด The Spring ที่ แถว 5 · คอลัมน์ 7 (ตัวนับชำรุด 0 → 1) / Wall (แถว 4 · คอลัมน์ 6) ไม่ถูกพูดถึงเพราะไม่มีระบบชำรุด และ Oil (แถว 6 · คอลัมน์ 6) ที่ชำรุด 2 อยู่แล้วไม่ถูกลดและไม่ขึ้นในข้อความ / บนกระดาน Scrap กับ Spring แสดงเป็นชำรุด",
+      "ข้อ 2: Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 6 และหันไปทางขึ้น / ผลท้ายข้อความ: Virus อัจฉริยะ! (จาก Player 2): ซ่อม The Oil ที่ แถว 6 · คอลัมน์ 6 (ตัวนับชำรุด 2 → 1) / Scrap กับ Spring ที่ชำรุด 1 อยู่แล้วไม่ถูกเปลี่ยนและไม่ขึ้นในข้อความ (อัจฉริยะ! ซ่อมให้เหลือ 1 ไม่ซ่อมจนหมด) / ไม่มีผลทำงานทันที",
     ],
   },
   {
-    id: "virus-anti-plus",
-    title: "3. แอนตี้ไวรัส+ (Virus ไม่ทำงานจนจบ Turn)",
+    id: "virus-repair-hole",
+    title: "3. ซ่อมได้ใช่ไหม? หลังเลือก Hole (ผลของ Virus รอการเลือกปลายทาง)",
     summary:
-      "Player 1 แนบ แอนตี้ไวรัส+ → Virus ของ Player 2 ไม่ทำงาน (โล่ยังอยู่จนจบ Turn) ผู้เล่นคนสุดท้ายจบตาแล้วโล่หมดอายุ รอบถัดไป Virus กลับมาทำงานปกติ (ใช้ผู้เล่น 2 คนแรก)",
+      "Robo เดินเข้า The Hole ที่มีปลายทาง 3 จุด ต้องเลือกก่อน แล้ว ซ่อมได้ใช่ไหม? ถึงทำงานที่ Hole ปลายทาง ซึ่งวาร์ปต่ออีกรอบ (ใช้ผู้เล่น 2 คนแรก)",
     playerCount: 2,
     boardSize: 9,
-    robo: { row: 4, col: 0, facing: "RIGHT" },
-    obstacles: [],
+    robo: { row: 4, col: 2, facing: "RIGHT" },
+    obstacles: [
+      { typeId: "hole", row: 4, col: 3 },
+      { typeId: "hole", row: 1, col: 1 },
+      { typeId: "hole", row: 7, col: 7 },
+      { typeId: "hole", row: 1, col: 7 },
+    ],
     cards: {
       hands: [
         ["walk", "walk", "walk", "walk"],
@@ -124,23 +135,19 @@ export const DEV_SCENARIOS = [
     },
     virus: {
       hands: [
-        ["anti-virus-plus", "broken-leg"],
-        ["broken-leg-plus", "jump"],
+        ["repair-yes", "broken-leg"],
+        ["repair-yes", "virus-spreader"],
       ],
       drawPile: VIRUS_PILE,
       discardPile: [],
     },
     steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด แอนตี้ไวรัส+ แล้วกดการ์ด Walk",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แนบ ขาหัก+ แล้วเล่น Walk จากนั้นกด จบตา (Player 2 เป็นคนสุดท้ายของรอบ = จบ Turn)",
-      "กด เริ่มตา ของ Player 1 (รอบที่ 2) ดูกล่อง VIRUS ที่รอผล แล้ว กด เปิด Hand แนบ ขาหัก และเล่น Walk",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand และเล่น Walk (ไม่ต้องแนบ Virus)",
+      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ซ่อมได้ใช่ไหม? แล้วกดการ์ด Walk",
+      "Robo ก้าวเข้า Hole ที่ แถว 5 · คอลัมน์ 4 ให้กดเลือก Hole ที่ แถว 2 · คอลัมน์ 2 ดูข้อความและกล่องเลือก แล้วจะมีกล่องเลือกโผล่มาอีกรอบ ให้กดเลือก Hole ที่ แถว 8 · คอลัมน์ 8",
     ],
     expect: [
-      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 2 / กล่อง VIRUS ที่รอผลขึ้น แอนตี้ไวรัส+ · จาก Player 1 · Virus ทุกใบไม่ทำงานจนจบ Turn",
-      "ข้อ 2: ตาของ Player 2 กล่องรอผลยังมี แอนตี้ไวรัส+ / หลังเล่น Walk: Robo ไปที่ แถว 5 · คอลัมน์ 3 และผลท้ายข้อความ: Virus ที่แนบ ขาหัก+ ถูกยกเลิกโดย แอนตี้ไวรัส+ (จาก Player 1) → ไม่ทำงาน / กล่องรอผลยังมี แอนตี้ไวรัส+ (โล่ทั้ง Turn ไม่หมดเพราะถูกใช้)",
-      "ข้อ 3: ตอนเริ่มตา Player 1 รอบที่ 2 กล่อง VIRUS ที่รอผลว่าง (แอนตี้ไวรัส+ หมดอายุตอนจบ Turn) / หลังเล่น Walk: Robo ไปที่ แถว 5 · คอลัมน์ 4 ไม่มีข้อความว่าถูกยกเลิก และกล่องรอผลขึ้น ขาหัก · จาก Player 1",
-      "ข้อ 4: ผลขึ้นว่า ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น ไม่หันและไม่เดิน · Walk: ไม่ได้เคลื่อนที่ (ระยะเดินเหลือ 0) · ยังหันไปทางขวา / Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 4",
+      "ข้อ 1: Robo อยู่ที่ แถว 5 · คอลัมน์ 4 ผลขึ้น Walk: ก้าวเข้า Hole · หยุดเดิน · เลือกปลายทางการวาร์ปด้านบน · Virus ซ่อมได้ใช่ไหม? (จาก Player 1) รอทำงานหลังเลือกปลายทาง Hole / กล่องเลือกมีปุ่ม Hole ที่ แถว 2 · คอลัมน์ 2, แถว 8 · คอลัมน์ 8, แถว 2 · คอลัมน์ 8 และมีบรรทัด ซ่อมได้ใช่ไหม? (จาก Player 1) จะทำงานต่อหลังเลือกปลายทางเสร็จ / ปุ่มจบตาถูกล็อก",
+      "ข้อ 2: หลังเลือก แถว 2 · คอลัมน์ 2: Robo ไปที่ แถว 2 · คอลัมน์ 2 ผลท้ายข้อความ: Virus ซ่อมได้ใช่ไหม? (จาก Player 1): ซ่อม The Hole ที่ แถว 2 · คอลัมน์ 2 (ตัวนับชำรุด 1 → 0) → ผลที่ทำงานทันที: Robo ก้าวเข้า Hole · หยุดเดิน · เลือกปลายทางการวาร์ปด้านบน / กล่องเลือกขึ้นบรรทัด Hole นี้เกิดจากผลของ Virus ที่แนบกับ Movement ตานี้ และมีปุ่ม แถว 5 · คอลัมน์ 4, แถว 8 · คอลัมน์ 8, แถว 2 · คอลัมน์ 8 / เลือก แถว 8 · คอลัมน์ 8: Robo ไปที่ แถว 8 · คอลัมน์ 8 ผลท้ายข้อความ ... Robo ก้าวเข้า Hole แล้ววาร์ปจาก แถว 2 · คอลัมน์ 2 ไป แถว 8 · คอลัมน์ 8 · Hole ปลายทางชำรุด / ปุ่มจบตากลับมากดได้ / CRASH 0",
     ],
   },
 ];
@@ -160,7 +167,13 @@ export function buildScenarioObstacles(scenario) {
 
 // สร้างสถานะการ์ด { drawPile, discardPile, hands } จากข้อมูล { hands, drawPile, discardPile } ของสถานการณ์
 // (ไม่สับ — เรียงตามที่เขียนไว้) การ์ดแต่ละใบมี uid ไม่ซ้ำ เช่น "dev-virus-swap-card-0" หรือ "dev-virus-swap-virus-0"
-function buildScenarioPiles(scenarioId, source, defaultHand, playerCount, label) {
+function buildScenarioPiles(
+  scenarioId,
+  source,
+  defaultHand,
+  playerCount,
+  label,
+) {
   let counter = 0;
   const make = (typeId) => {
     const card = { uid: `dev-${scenarioId}-${label}-${counter}`, typeId };

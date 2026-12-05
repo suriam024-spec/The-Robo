@@ -29,16 +29,13 @@ import {
 } from './data/devScenarios.js'
 import { dealPlaceholders } from './data/placeholders.js'
 import {
-  applyMovementCommand,
   createRobo,
   finishHoleWarp,
   getStartPosition,
 } from './game/movement/movement.js'
 import {
   canPlaceObstacle,
-  damageObstacle,
   dealObstacles,
-  getDamageDuration,
   placeObstacle,
   tickDamage,
 } from './game/obstacles/obstacles.js'
@@ -55,11 +52,13 @@ import {
   VIRUS_HAND_SIZE,
   buildVirusDeck,
   canDealVirus,
+  getVirusType,
   validateVirusCounts,
 } from './game/cards/virusCards.js'
 import { createCardState, playCard, refillHand, swapUnderDeck, topUpHand } from './game/cards/deck.js'
 import { createVirusState, endTurnRound, isAttachableVirus, playWithVirus } from './game/viruses/virusPlay.js'
 import { createDefaultSetupPlayers, getNextIndex, getTurnOrder } from './game/players.js'
+import { applyDamageUids, resolveDeferredVirus, resolvePlay } from './game/turn/playResolution.js'
 import { getDirectionInfo } from './utils/describe.js'
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
@@ -92,6 +91,84 @@ const loadMovementCounts = () =>
 const loadVirusCounts = () =>
   loadCounts(VIRUS_COUNTS_STORAGE_KEY, validateVirusCounts, DEFAULT_VIRUS_COUNTS)
 
+// M4.3 กลุ่ม 3 (ชุด B): แปลงผลดิบของเอนจินเดิน/Virus เป็นฟิลด์ของ lastMove (ข้อความที่แสดงอยู่ใน utils/describe.js)
+// movement = ผล movement ของ resolvePlay { cancelled, command, engine }
+function buildMovementFields(label, movement, facingWhenCancelled) {
+  if (movement.cancelled) {
+    // Movement ถูกยกเลิกทั้งใบ (โคตรไวรัส / โคตรไวรัส+): ไม่เรียกตัวเดิน Robo อยู่ที่เดิมและ Magnet ไม่ทำงานจากการ์ดใบนี้
+    return {
+      label,
+      cancelled: true,
+      steps: 0,
+      turn: 'NONE',
+      reversed: false,
+      jumped: false,
+      stepsTaken: 0,
+      crashed: false,
+      blocked: false,
+      returnedToStart: false,
+      stoppedBy: null,
+      destroyed: false,
+      extraSteps: 0,
+      retreatSteps: 0,
+      bounces: [],
+      warp: null,
+      pendingWarp: false,
+      magnetEvents: [],
+      facingAfterTurn: facingWhenCancelled,
+    }
+  }
+  const { command, engine } = movement
+  return {
+    label: command.label,
+    steps: command.steps,
+    turn: command.turn,
+    reversed: command.reverse === true,
+    jumped: command.jump === true,
+    cancelled: false,
+    stepsTaken: engine.stepsTaken,
+    crashed: engine.crashed,
+    blocked: engine.blocked,
+    returnedToStart: engine.returnedToStart,
+    stoppedBy: engine.stoppedBy,
+    destroyed: engine.destroyed,
+    extraSteps: engine.extraSteps,
+    retreatSteps: engine.retreatSteps,
+    bounces: engine.bounces,
+    warp: engine.warp,
+    pendingWarp: Boolean(engine.pendingWarp),
+    magnetEvents: engine.magnetEvents,
+    facingAfterTurn: engine.facingAfterTurn,
+  }
+}
+
+// สรุปผลของ Virus กลุ่ม 3 (ผลของ applyObstacleVirus ภายใน resolvePlay / resolveDeferredVirus) เก็บใน lastMove.virusResult
+function summarizeVirus(virus, ownerName) {
+  const engine = virus.immediate ? virus.immediate.engine : null
+  return {
+    typeId: virus.typeId,
+    label: getVirusType(virus.typeId)?.label ?? virus.typeId,
+    ownerName,
+    targets: virus.targets,
+    changes: virus.changes,
+    effect: engine
+      ? {
+          kind: virus.immediate.kind, // 'enter' = ทำงานเหมือน Robo เพิ่งก้าวลง / 'settle' = ขั้น Magnet หลังเดินจบ
+          crashed: engine.crashed,
+          destroyed: engine.destroyed,
+          returnedToStart: engine.returnedToStart,
+          stoppedBy: engine.stoppedBy,
+          extraSteps: engine.extraSteps,
+          retreatSteps: engine.retreatSteps,
+          bounces: engine.bounces,
+          warp: engine.warp,
+          pendingWarp: Boolean(engine.pendingWarp),
+          magnetEvents: engine.magnetEvents,
+        }
+      : null,
+  }
+}
+
 function App() {
   // phase: 'setup' | 'card-settings' | 'direction' | 'obstacle-handoff' | 'obstacle' | 'board' | 'handoff'
   const [phase, setPhase] = useState('setup')
@@ -113,7 +190,8 @@ function App() {
   const [robo, setRobo] = useState(() => createRobo(DEFAULT_BOARD_SIZE, 'RIGHT'))
   const [crashCount, setCrashCount] = useState(0)
   const [lastMove, setLastMove] = useState(null)
-  const [pendingWarp, setPendingWarp] = useState(null) // รอผู้เล่นเลือกปลายทางของ The Hole (M3.3)
+  const [pendingWarp, setPendingWarp] = useState(null) // รอผู้เล่นเลือกปลายทางของ The Hole (M3.3) — ถ้าเกิดจากผลของ Virus จะมี source: 'virus'
+  const [deferredVirus, setDeferredVirus] = useState(null) // ผล Virus กลุ่ม 3 ที่รอผู้เล่นเลือกปลายทาง Hole ของ Movement ก่อน (M4.3)
 
   // Movement Cards (M4.1): จำนวนต่อชนิดที่ตั้งจากหน้า Setup, สถานะกอง/มือ, เล่นการ์ดตานี้แล้วหรือยัง, ข้อความเหตุการณ์ล่าสุด
   const [movementCounts, setMovementCounts] = useState(loadMovementCounts)
@@ -212,6 +290,7 @@ function App() {
     setCrashCount(0)
     setLastMove(null)
     setPendingWarp(null)
+    setDeferredVirus(null)
   }
 
   function resetCards() {
@@ -222,57 +301,6 @@ function App() {
     setVirusSwapped(false)
     setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
-  }
-
-  // ทำให้ Obstacle uid นี้ชำรุดตามระยะของชนิดมัน (ถ้าชนิดนั้นไม่มีระบบชำรุด จะไม่เปลี่ยนอะไร)
-  function damagePlacedObstacle(obstacles, uid) {
-    const target = obstacles.find((item) => item.uid === uid)
-    if (!target) return obstacles
-    return damageObstacle(obstacles, uid, getDamageDuration(target.typeId))
-  }
-
-  // เดิน Robo ตามคำสั่งของการ์ดที่เล่น (ตรรกะการเดินเป็นของเดิมทั้งหมด)
-  // command = คำสั่งที่เดินจริง (อาจถูก Virus ปรับแล้ว)
-  // info = { viruses: [Virus ที่ทำงานกับคำสั่งนี้], attached: ข้อมูล Virus ที่แนบแต่ถูกยกเลิก หรือ null } ไว้แสดงผลเท่านั้น
-  function runMovement(command, info = { viruses: [], attached: null }) {
-    const result = applyMovementCommand(robo, command, boardSize, placedObstacles)
-    setRobo(result.robo)
-    // ตกแมพ (crashed) และพังจาก Destroyer (destroyed) นับ Crash +1 ร่วมกัน (OWNER ตัดสิน D2)
-    if (result.crashed || result.destroyed) {
-      setCrashCount(crashCount + 1)
-    }
-    if (result.damageUids.length > 0) {
-      setPlacedObstacles(
-        result.damageUids.reduce(
-          (list, uid) => damagePlacedObstacle(list, uid),
-          placedObstacles,
-        ),
-      )
-    }
-    setPendingWarp(result.pendingWarp)
-    setLastMove({
-      label: command.label,
-      steps: command.steps,
-      turn: command.turn,
-      reversed: command.reverse === true,
-      jumped: command.jump === true,
-      viruses: info.viruses,
-      attached: info.attached,
-      cancelled: false,
-      stepsTaken: result.stepsTaken,
-      crashed: result.crashed,
-      blocked: result.blocked,
-      returnedToStart: result.returnedToStart,
-      stoppedBy: result.stoppedBy,
-      destroyed: result.destroyed,
-      extraSteps: result.extraSteps,
-      retreatSteps: result.retreatSteps,
-      bounces: result.bounces,
-      warp: result.warp,
-      pendingWarp: Boolean(result.pendingWarp),
-      magnetEvents: result.magnetEvents,
-      facingAfterTurn: result.facingAfterTurn,
-    })
   }
 
   // เล่นการ์ด Movement จากมือผู้เล่นปัจจุบัน: การ์ดไปกองทิ้ง แล้วเดินตามคำสั่งของการ์ด (ตาละ 1 ใบ)
@@ -316,34 +344,28 @@ function App() {
           : null,
     }
 
-    if (withVirus.movementCancelled) {
-      // Movement ถูกยกเลิกทั้งใบ (โคตรไวรัส / โคตรไวรัส+): ไม่เรียกตัวเดิน Robo อยู่ที่เดิมและ Magnet ไม่ทำงานจากการ์ดใบนี้
-      setLastMove({
-        label: command.label,
-        cancelled: true,
-        steps: 0,
-        turn: 'NONE',
-        reversed: false,
-        jumped: false,
-        viruses: info.viruses,
-        attached: info.attached,
-        stepsTaken: 0,
-        crashed: false,
-        blocked: false,
-        returnedToStart: false,
-        stoppedBy: null,
-        destroyed: false,
-        extraSteps: 0,
-        retreatSteps: 0,
-        bounces: [],
-        warp: null,
-        pendingWarp: false,
-        magnetEvents: [],
-        facingAfterTurn: robo.facing,
-      })
-    } else {
-      runMovement(withVirus.command, info)
-    }
+    // M4.3 กลุ่ม 3: เล่น Movement (หรือถูกยกเลิก) แล้ว Virus กลุ่ม 3 ที่ไม่ถูกยกเลิกทำงานที่ตำแหน่งสุดท้ายของ Robo
+    // ถ้า Movement จบที่ Hole ที่ต้องเลือกปลายทาง ผลของ Virus จะรอ (deferredVirus) จนเลือกเสร็จ
+    const result = resolvePlay({ robo, obstacles: placedObstacles, boardSize, withVirus })
+    setRobo(result.robo)
+    setPlacedObstacles(result.obstacles)
+    // Crash จาก Movement และจาก Virus นับรวมกัน (ตกแมพ/พังจาก Destroyer = +1 ต่อครั้ง)
+    if (result.crashes > 0) setCrashCount(crashCount + result.crashes)
+    // Hole ที่รอเลือกเพราะผลของ Virus ติดป้าย source เพื่อแยกจากของ Movement
+    setPendingWarp(
+      result.pendingWarp && result.virus ? { ...result.pendingWarp, source: 'virus' } : result.pendingWarp,
+    )
+    setDeferredVirus(result.deferred)
+    const virusOwner = nameOf(currentIndex)
+    setLastMove({
+      ...buildMovementFields(command.label, result.movement, robo.facing),
+      viruses: info.viruses,
+      attached: info.attached,
+      virusResult: result.virus ? summarizeVirus(result.virus, virusOwner) : null,
+      virusDeferred: result.deferred
+        ? { label: getVirusType(result.deferred.typeId)?.label ?? result.deferred.typeId, ownerName: virusOwner }
+        : null,
+    })
   }
 
   // เลือก/ยกเลิก Virus ที่จะแนบกับ Movement ของตานี้ (แนบได้ตาละ 1 ใบ เฉพาะ Virus ที่ทำงานแล้ว (กลุ่ม 1-2) และก่อนเล่น Movement)
@@ -378,13 +400,54 @@ function App() {
 
     // วาร์ปเสร็จแล้วต่อด้วยขั้น Magnet (ถ้าปลายทางอยู่ในระยะ Magnet จะถูกดึง)
     const done = finishHoleWarp(robo, pendingWarp, destinationUid, placedObstacles, boardSize)
+    const afterWarp = applyDamageUids(placedObstacles, done.damageUids)
+
+    if (pendingWarp.source === 'virus') {
+      // Hole ที่รอเลือกเกิดจากผลของ Virus กลุ่ม 3: เก็บผลวาร์ปไว้ในผลของ Virus
+      setRobo(done.robo)
+      setPlacedObstacles(afterWarp)
+      setPendingWarp(null)
+      setLastMove({
+        ...lastMove,
+        virusResult: {
+          ...lastMove.virusResult,
+          effect: {
+            ...lastMove.virusResult.effect,
+            pendingWarp: false,
+            warp: done.warp,
+            magnetEvents: done.magnetEvents,
+          },
+        },
+      })
+      return
+    }
+
+    if (deferredVirus) {
+      // Movement จบด้วย Hole ที่ต้องเลือก: ตอนนี้วาร์ปเสร็จแล้ว ให้ Virus ที่รอทำงานที่ตำแหน่งหลังวาร์ป
+      const ran = resolveDeferredVirus({
+        robo: done.robo,
+        obstacles: afterWarp,
+        boardSize,
+        deferred: deferredVirus,
+      })
+      setRobo(ran.robo)
+      setPlacedObstacles(ran.obstacles)
+      if (ran.crashes > 0) setCrashCount(crashCount + ran.crashes)
+      setPendingWarp(ran.pendingWarp ? { ...ran.pendingWarp, source: 'virus' } : null)
+      setDeferredVirus(null)
+      setLastMove({
+        ...lastMove,
+        pendingWarp: false,
+        warp: done.warp,
+        magnetEvents: done.magnetEvents,
+        virusDeferred: null,
+        virusResult: summarizeVirus(ran.virus, players[deferredVirus.ownerIndex]?.name ?? '?'),
+      })
+      return
+    }
+
     setRobo(done.robo)
-    setPlacedObstacles(
-      done.damageUids.reduce(
-        (list, uid) => damagePlacedObstacle(list, uid),
-        placedObstacles,
-      ),
-    )
+    setPlacedObstacles(afterWarp)
     setPendingWarp(null)
     setLastMove({
       ...lastMove,
@@ -516,6 +579,7 @@ function App() {
     setCrashCount(0)
     setLastMove(null)
     setPendingWarp(null)
+    setDeferredVirus(null)
     resetObstacles()
     setPlacedObstacles(buildScenarioObstacles(scenario))
     setCardState(buildScenarioCardState(scenario, readyPlayers.length))

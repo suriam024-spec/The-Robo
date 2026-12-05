@@ -39,6 +39,8 @@ export function describeCell(row, col) {
 // ถ้า Movement นี้ถูก Virus ปรับ (lastMove.viruses) จะขึ้นต้นด้วยบอกว่า Virus อะไรทำงาน และปรับเป็นอะไร (M4.3)
 // ถ้า Movement ถูกยกเลิกทั้งใบ (lastMove.cancelled — โคตรไวรัส/โคตรไวรัส+) จะบอกว่าไม่ได้ใช้งานและ Robo อยู่ที่เดิม
 // ถ้า Virus ที่ผู้เล่นแนบถูกยกเลิก (lastMove.attached) จะต่อท้ายว่าถูกอะไรยกเลิก
+// M4.3 กลุ่ม 3: ถ้ามีผล Virus ซ่อม/ทำให้ชำรุด Obstacle (lastMove.virusResult) จะต่อท้ายว่า Obstacle ตัวไหนเปลี่ยนตัวนับจากเท่าไรเป็นเท่าไร และผลที่ทำงานทันที
+//   ถ้าผลของ Virus ยังรอการเลือกปลายทาง Hole (lastMove.virusDeferred) จะบอกว่า Virus ใบไหนรออยู่
 export function describeLastMove(lastMove) {
   if (!lastMove) return "ยังไม่ได้สั่งเคลื่อนที่";
   const oilText =
@@ -56,6 +58,7 @@ export function describeLastMove(lastMove) {
     oilText +
     springText +
     describeMagnet(lastMove.magnetEvents) +
+    describeObstacleVirus(lastMove) +
     describeAttachedCancelled(lastMove)
   );
 }
@@ -92,6 +95,67 @@ function describeViruses(lastMove) {
       jump: lastMove.jumped,
     }) || "ไม่หันและไม่เดิน";
   return `Virus ที่ทำงานกับ Movement นี้: ${items.join(" · ")} → ปรับเป็น ${finalText} · `;
+}
+
+// ผลของ Virus กลุ่ม 3 (ซ่อม / ทำให้ชำรุด Obstacle) — ว่างเมื่อไม่มี Virus กลุ่มนี้ทำงาน
+function describeObstacleVirus(lastMove) {
+  const deferred = lastMove.virusDeferred;
+  if (deferred) {
+    return ` · Virus ${deferred.label} (จาก ${deferred.ownerName}) รอทำงานหลังเลือกปลายทาง Hole`;
+  }
+  const virus = lastMove.virusResult;
+  if (!virus) return "";
+
+  const head = `Virus ${virus.label} (จาก ${virus.ownerName})`;
+  const typeName = (typeId) => getObstacleType(typeId)?.label ?? typeId;
+  let body;
+  if (virus.targets.length === 0) {
+    body = "ไม่มี Obstacle ที่เป็นเป้าหมาย ไม่เกิดอะไร";
+  } else if (virus.changes.length === 0) {
+    body = `เป้าหมาย ${virus.targets.length} อัน แต่ตัวนับชำรุดไม่เปลี่ยน`;
+  } else {
+    body = virus.changes
+      .map((change) => {
+        const verb = change.kind === "repair" ? "ซ่อม" : "ทำให้ชำรุด";
+        return `${verb} ${typeName(change.typeId)} ที่ ${describeCell(change.row, change.col)} (ตัวนับชำรุด ${change.before} → ${change.after})`;
+      })
+      .join(" · ");
+  }
+  return ` · ${head}: ${body}${describeVirusEffect(virus.effect)}`;
+}
+
+// ผลที่ทำงานทันทีของ Virus ซ่อม (ซ่อมได้ใช่ไหม? = เหมือน Robo เพิ่งก้าวลงช่อง / ซ่อมทำไมเนี่ย!! = Magnet ที่ซ่อมแล้วทำงาน)
+function describeVirusEffect(effect) {
+  if (!effect) return "";
+  const parts = [];
+  if (effect.crashed) {
+    parts.push("Robo ตกแมพ! Crash +1 · Robo กลับ Starting Point");
+  } else if (effect.destroyed) {
+    const typeName = getObstacleType("destroyer")?.label ?? "Destroyer";
+    parts.push(`Robo ก้าวเข้า ${typeName} แล้วพัง! Crash +1 · Robo กลับ Starting Point · ${typeName} ชำรุด`);
+  } else if (effect.returnedToStart) {
+    parts.push("Robo ก้าวเข้า Hole แต่ไม่มีปลายทางที่ใช้ได้ · Robo กลับ Starting Point (ไม่นับ Crash) · Hole ชำรุด");
+  } else if (effect.stoppedBy) {
+    const typeName = getObstacleType(effect.stoppedBy)?.label ?? effect.stoppedBy;
+    parts.push(`Robo ก้าวเข้า ${typeName} แล้วหยุดบนช่องนั้น · ${typeName} ชำรุด`);
+  } else if (effect.pendingWarp) {
+    parts.push("Robo ก้าวเข้า Hole · หยุดเดิน · เลือกปลายทางการวาร์ปด้านบน");
+  } else if (effect.warp) {
+    parts.push(
+      `Robo ก้าวเข้า Hole แล้ววาร์ปจาก ${describeCell(effect.warp.fromRow, effect.warp.fromCol)} ไป ${describeCell(effect.warp.toRow, effect.warp.toCol)} · Hole ปลายทางชำรุด`,
+    );
+  }
+  if (effect.extraSteps > 0) {
+    parts.push(`ก้าวเข้า Oil ทำให้เดินเพิ่ม ${effect.extraSteps} ช่อง (Oil ชำรุด ${effect.extraSteps} อัน)`);
+  }
+  const springCount = effect.bounces?.length ?? 0;
+  if (springCount > 0) {
+    parts.push(`Spring ทำงาน ${springCount} อัน ถอย/ดีด Robo รวม ${effect.retreatSteps} ช่อง (Spring ชำรุด ${springCount} อัน)`);
+  }
+  const magnetText = describeMagnet(effect.magnetEvents).replace(/^ · /, "");
+  if (magnetText) parts.push(magnetText);
+  if (parts.length === 0) return " → ไม่มีผลที่ทำงานทันทีเพิ่ม";
+  return ` → ผลที่ทำงานทันที: ${parts.join(" · ")}`;
 }
 
 // Virus ที่ผู้เล่นแนบกับ Movement นี้ถูกยกเลิก (แอนตี้ไวรัส / แอนตี้ไวรัส+ / โคตรไวรัส+) — ว่างเมื่อไม่ถูกยกเลิก
