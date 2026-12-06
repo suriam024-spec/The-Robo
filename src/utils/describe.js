@@ -35,6 +35,8 @@ export function describeCell(row, col) {
 // สรุปผลการเคลื่อนที่ครั้งล่าสุดเป็นข้อความ
 // ถ้ามี Oil ทำงานระหว่างทาง (extraSteps > 0) จะต่อท้ายว่าเดินเพิ่มกี่ช่อง และ Oil ชำรุดกี่อัน
 // ถ้ามี Spring ทำงาน (bounces) จะต่อท้ายว่า Spring กี่อัน ถอย/ดีด Robo รวมกี่ช่อง และ Spring ชำรุดกี่อัน
+// M4.4a: บัพ Booster — ถ้าใบนี้ใช้บัพที่ติดอยู่ (boostApplied) / หยุดบน Booster ได้บัพ (boosters, boostGained) / Crash ล้างบัพ (boostCleared)
+//   จะต่อท้ายพร้อมบัพที่ติดอยู่ตอนนี้ (boostTotal) บัพไม่ทำให้เดินทันที แต่บวกเข้า Movement ใบถัดไปจนจบเทิร์น
 // ถ้ามี Magnet ทำงาน (magnetEvents) จะต่อท้ายว่าดึง Robo จากไหนไปไหน / หักล้างกัน / Robo หยุดบนช่อง Magnet และ Magnet ชำรุดกี่อัน
 // ถ้า Movement นี้ถูก Virus ปรับ (lastMove.viruses) จะขึ้นต้นด้วยบอกว่า Virus อะไรทำงาน และปรับเป็นอะไร (M4.3)
 // ถ้า Movement ถูกยกเลิกทั้งใบ (lastMove.cancelled — โคตรไวรัส/โคตรไวรัส+) จะบอกว่าไม่ได้ใช้งานและ Robo อยู่ที่เดิม
@@ -57,10 +59,40 @@ export function describeLastMove(lastMove) {
     describeOutcome(lastMove) +
     oilText +
     springText +
+    describeBoost(lastMove) +
     describeMagnet(lastMove.magnetEvents) +
     describeObstacleVirus(lastMove) +
+    describeBoostTotal(lastMove) +
     describeAttachedCancelled(lastMove)
   );
+}
+
+// Booster / Booster+ ที่ทำงาน (M4.4a): fields = { boostSteps, boosters: [typeId ตามลำดับที่ทำงาน] } คืนข้อความขึ้นต้นด้วย " · " หรือค่าว่าง
+function boostPart(fields) {
+  const count = fields.boosters?.length ?? 0;
+  if (count === 0) return "";
+  return `หยุดบน Booster ได้บัพ +${fields.boostGained} ก้าว (Booster ชำรุด ${count} อัน)`;
+}
+
+function describeBoost(lastMove) {
+  const parts = [];
+  if (lastMove.boostApplied > 0) {
+    parts.push(
+      `บัพ Booster +${lastMove.boostApplied} ก้าวถูกบวกเข้าการ์ดใบนี้`,
+    );
+  }
+  const gained = boostPart(lastMove);
+  if (gained) parts.push(gained);
+  return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
+}
+
+// บัพที่ติดอยู่หลังจบทุกอย่างของใบนี้ (รวมผล Virus ที่ทำงานทันที) หรือ Crash ล้างบัพ
+function describeBoostTotal(lastMove) {
+  if (lastMove.boostCleared) return " · Crash ทำให้บัพ Booster หายทั้งหมด";
+  if (lastMove.boostTotal > 0) {
+    return ` · บัพ Booster ที่ติดอยู่ตอนนี้ +${lastMove.boostTotal} ก้าว (หมดเมื่อจบเทิร์น)`;
+  }
+  return "";
 }
 
 // ผลของ Virus กลุ่มปรับการเดิน/ปิดการทำงานต่อ Movement ใบนี้ (ว่างเมื่อไม่มี Virus ทำงาน)
@@ -81,7 +113,8 @@ function describeViruses(lastMove) {
     let effect = virus.changed
       ? (VIRUS_EFFECT_TEXT[virus.typeId] ?? "ทำงาน")
       : "ไม่มีผล";
-    if (virus.effect === "overridden") effect = "ไม่มีผล (Movement ถูกยกเลิกอยู่แล้ว)";
+    if (virus.effect === "overridden")
+      effect = "ไม่มีผล (Movement ถูกยกเลิกอยู่แล้ว)";
     return `${virus.label} (จาก ${virus.ownerName}) ${effect}`;
   });
   if (lastMove.cancelled) {
@@ -132,12 +165,19 @@ function describeVirusEffect(effect) {
     parts.push("Robo ตกแมพ! Crash +1 · Robo กลับ Starting Point");
   } else if (effect.destroyed) {
     const typeName = getObstacleType("destroyer")?.label ?? "Destroyer";
-    parts.push(`Robo ก้าวเข้า ${typeName} แล้วพัง! Crash +1 · Robo กลับ Starting Point · ${typeName} ชำรุด`);
+    parts.push(
+      `Robo ก้าวเข้า ${typeName} แล้วพัง! Crash +1 · Robo กลับ Starting Point · ${typeName} ชำรุด`,
+    );
   } else if (effect.returnedToStart) {
-    parts.push("Robo ก้าวเข้า Hole แต่ไม่มีปลายทางที่ใช้ได้ · Robo กลับ Starting Point (ไม่นับ Crash) · Hole ชำรุด");
+    parts.push(
+      "Robo ก้าวเข้า Hole แต่ไม่มีปลายทางที่ใช้ได้ · Robo กลับ Starting Point (ไม่นับ Crash) · Hole ชำรุด",
+    );
   } else if (effect.stoppedBy) {
-    const typeName = getObstacleType(effect.stoppedBy)?.label ?? effect.stoppedBy;
-    parts.push(`Robo ก้าวเข้า ${typeName} แล้วหยุดบนช่องนั้น · ${typeName} ชำรุด`);
+    const typeName =
+      getObstacleType(effect.stoppedBy)?.label ?? effect.stoppedBy;
+    parts.push(
+      `Robo ก้าวเข้า ${typeName} แล้วหยุดบนช่องนั้น · ${typeName} ชำรุด`,
+    );
   } else if (effect.pendingWarp) {
     parts.push("Robo ก้าวเข้า Hole · หยุดเดิน · เลือกปลายทางการวาร์ปด้านบน");
   } else if (effect.warp) {
@@ -146,11 +186,17 @@ function describeVirusEffect(effect) {
     );
   }
   if (effect.extraSteps > 0) {
-    parts.push(`ก้าวเข้า Oil ทำให้เดินเพิ่ม ${effect.extraSteps} ช่อง (Oil ชำรุด ${effect.extraSteps} อัน)`);
+    parts.push(
+      `ก้าวเข้า Oil ทำให้เดินเพิ่ม ${effect.extraSteps} ช่อง (Oil ชำรุด ${effect.extraSteps} อัน)`,
+    );
   }
   const springCount = effect.bounces?.length ?? 0;
+  const boostText = boostPart(effect);
+  if (boostText) parts.push(boostText);
   if (springCount > 0) {
-    parts.push(`Spring ทำงาน ${springCount} อัน ถอย/ดีด Robo รวม ${effect.retreatSteps} ช่อง (Spring ชำรุด ${springCount} อัน)`);
+    parts.push(
+      `Spring ทำงาน ${springCount} อัน ถอย/ดีด Robo รวม ${effect.retreatSteps} ช่อง (Spring ชำรุด ${springCount} อัน)`,
+    );
   }
   const magnetText = describeMagnet(effect.magnetEvents).replace(/^ · /, "");
   if (magnetText) parts.push(magnetText);

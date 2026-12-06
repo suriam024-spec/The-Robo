@@ -449,7 +449,8 @@ test("เทียบกับผู้ตรวจอิสระ 40,000 กร
     "hole",
     "hole",
     "hole",
-    ...typeIds.filter((id) => id !== "magnet"),
+    // Magnet มีไฟล์ทดสอบของตัวเอง / Booster-Booster+ ก็เช่นกัน (tests/booster.mjs, M4.4a) ผู้ตรวจอิสระในไฟล์นี้ไม่รู้จักทั้งสองกลุ่ม
+    ...typeIds.filter((id) => id !== "magnet" && !id.startsWith("booster")),
   ];
   const seen = {
     spring: 0,

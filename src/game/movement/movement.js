@@ -2,6 +2,7 @@
 // M3.3 — เพิ่มการตรวจ Obstacle ระหว่างเดิน (The Wall, The Hole, The Scrap, The Oil, The Destroyer, The Spring)
 // M3.3 Magnet — เพิ่มขั้น "หลังเดินจบ" (settle): ท้ายทุกคำสั่ง และหลังเลือกปลายทาง Hole เสร็จ (finishHoleWarp)
 // R2 — ลูปเดินไม่รู้จักชื่อชนิด Obstacle แล้ว: ถามทะเบียนใน obstacles/types/index.js แทน
+// M4.4a — The Booster / Booster+: หยุดบนช่อง → ได้บัพ +1 / +2 ก้าว (hook onLand ผล buff) ผลลัพธ์มีฟิลด์ boostGained เพิ่ม Robo ไม่ขยับ
 // M4.3 (Virus WITH กลุ่ม 1) — คำสั่งเดินเลือกใส่ได้อีก 2 ฟิลด์ (ไม่ใส่ = พฤติกรรมเดิมทุกอย่าง):
 //   reverse: true  → ถอยหลัง (เคลื่อนที่ไปทิศตรงข้ามกับทิศที่หัน ทิศหันคงเดิม) ใช้กับ "ย้อนรอย"
 //   jump: true     → เดินแบบเว้นช่อง ใช้กับ "กระโดด" (OWNER ตัดสิน Q4) ดูรายละเอียดที่ moveCore
@@ -93,6 +94,7 @@ function createResult(robo, facingAfterTurn, nextRobo, stepsTaken, extra = {}) {
     stoppedBy: null, // ชนิด Obstacle ที่ทำให้ Robo หยุดบนช่อง (เช่น "scrap")
     destroyed: false, // Robo พังจาก The Destroyer (ผู้เรียกนับ Crash +1 แยกจากตกแมพ: crashed)
     extraSteps: 0, // จำนวนก้าวที่ได้เพิ่มจาก The Oil
+    boostGained: 0, // บัพที่ Robo ได้จาก The Booster / Booster+ ในคำสั่งนี้ (จำนวนก้าวที่จะบวกให้ Movement ใบถัดไป) — ไม่ขยับ Robo (M4.4a)
     retreatSteps: 0, // จำนวนก้าวที่ The Spring ถอย/ดีด Robo (ไม่รวมใน stepsTaken)
     bounces: [], // The Spring ที่ทำงาน ตามลำดับ: [{ uid, distance }]
     damageUids: [], // uid ของ Obstacle ทั้งหมดที่ต้องถูกทำให้ชำรุดจากผลนี้ (ให้ผู้เรียกจัดการ)
@@ -177,6 +179,7 @@ function moveCore(robo, command, boardSize, obstacles) {
   let stepsTaken = 0; // ก้าวของการเดินหลัก
   let retreatSteps = 0; // ก้าวที่ Spring ถอย/ดีด
   let extraSteps = 0;
+  let boostGained = 0;
   let blockedBy = null;
   const damaged = []; // Obstacle ที่ทำงานแล้วและต้องชำรุด (เรียงตามเวลา)
   const triggerLog = []; // Obstacle ที่ทำงานแล้ว (ยังไม่นับผลที่หยุด Robo)
@@ -206,6 +209,7 @@ function moveCore(robo, command, boardSize, obstacles) {
       blocked: blockedBy !== null,
       blockedBy,
       extraSteps,
+      boostGained,
       retreatSteps,
       bounces: [...bounces],
       damageUids,
@@ -396,6 +400,17 @@ function moveCore(robo, command, boardSize, obstacles) {
       chainIndex,
     });
     if (!effect) break;
+    if (effect.kind === "buff") {
+      // The Booster / Booster+ (M4.4a): หยุดบนช่อง → Robo ได้บัพ (ไม่เดินเพิ่มทันที) Booster ชำรุดทันที จบการเดินที่ช่องนี้
+      // บัพถูกบวกเข้า Movement ใบถัดไปโดยผู้เรียก (game/turn/playResolution.js: withBoostBuff / nextBoostBuff)
+      triggerLog.push(makeTrigger(here, effect.kind));
+      boostGained += effect.boostSteps;
+      if (effect.damageUid) {
+        damaged.push(effect.damageUid);
+        worked.add(effect.damageUid);
+      }
+      break;
+    }
     if (effect.kind !== "bounce") {
       throw new Error(`Unsupported onLand effect: ${effect.kind}`);
     }

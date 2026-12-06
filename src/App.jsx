@@ -58,7 +58,13 @@ import {
 import { createCardState, playCard, refillHand, swapUnderDeck, topUpHand } from './game/cards/deck.js'
 import { createVirusState, endTurnRound, isAttachableVirus, playWithVirus } from './game/viruses/virusPlay.js'
 import { createDefaultSetupPlayers, getNextIndex, getTurnOrder } from './game/players.js'
-import { applyDamageUids, resolveDeferredVirus, resolvePlay } from './game/turn/playResolution.js'
+import {
+  applyDamageUids,
+  nextBoostBuff,
+  resolveDeferredVirus,
+  resolvePlay,
+  withBoostBuff,
+} from './game/turn/playResolution.js'
 import { getDirectionInfo } from './utils/describe.js'
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
@@ -93,6 +99,13 @@ const loadVirusCounts = () =>
 
 // M4.3 กลุ่ม 3 (ชุด B): แปลงผลดิบของเอนจินเดิน/Virus เป็นฟิลด์ของ lastMove (ข้อความที่แสดงอยู่ใน utils/describe.js)
 // movement = ผล movement ของ resolvePlay { cancelled, command, engine }
+// รายชื่อ Booster / Booster+ ที่ทำงานตามลำดับ (จาก triggers ของผลดิบ) ใช้แสดงข้อความ (M4.4a)
+function boosterIds(engine) {
+  return engine.triggers
+    .filter((trigger) => trigger.typeId === 'booster' || trigger.typeId === 'booster-plus')
+    .map((trigger) => trigger.typeId)
+}
+
 function buildMovementFields(label, movement, facingWhenCancelled) {
   if (movement.cancelled) {
     // Movement ถูกยกเลิกทั้งใบ (โคตรไวรัส / โคตรไวรัส+): ไม่เรียกตัวเดิน Robo อยู่ที่เดิมและ Magnet ไม่ทำงานจากการ์ดใบนี้
@@ -115,6 +128,8 @@ function buildMovementFields(label, movement, facingWhenCancelled) {
       warp: null,
       pendingWarp: false,
       magnetEvents: [],
+      boostGained: 0,
+      boosters: [],
       facingAfterTurn: facingWhenCancelled,
     }
   }
@@ -138,6 +153,8 @@ function buildMovementFields(label, movement, facingWhenCancelled) {
     warp: engine.warp,
     pendingWarp: Boolean(engine.pendingWarp),
     magnetEvents: engine.magnetEvents,
+    boostGained: engine.boostGained,
+    boosters: boosterIds(engine),
     facingAfterTurn: engine.facingAfterTurn,
   }
 }
@@ -164,6 +181,8 @@ function summarizeVirus(virus, ownerName) {
           warp: engine.warp,
           pendingWarp: Boolean(engine.pendingWarp),
           magnetEvents: engine.magnetEvents,
+          boostGained: engine.boostGained,
+          boosters: boosterIds(engine),
         }
       : null,
   }
@@ -192,6 +211,7 @@ function App() {
   const [lastMove, setLastMove] = useState(null)
   const [pendingWarp, setPendingWarp] = useState(null) // รอผู้เล่นเลือกปลายทางของ The Hole (M3.3) — ถ้าเกิดจากผลของ Virus จะมี source: 'virus'
   const [deferredVirus, setDeferredVirus] = useState(null) // ผล Virus กลุ่ม 3 ที่รอผู้เล่นเลือกปลายทาง Hole ของ Movement ก่อน (M4.3)
+  const [boostBuff, setBoostBuff] = useState(0) // บัพ Booster ที่ติดอยู่ (ก้าวที่บวกเข้า Movement ทุกใบจนจบเทิร์นหรือ Crash) (M4.4a)
 
   // Movement Cards (M4.1): จำนวนต่อชนิดที่ตั้งจากหน้า Setup, สถานะกอง/มือ, เล่นการ์ดตานี้แล้วหรือยัง, ข้อความเหตุการณ์ล่าสุด
   const [movementCounts, setMovementCounts] = useState(loadMovementCounts)
@@ -291,6 +311,7 @@ function App() {
     setLastMove(null)
     setPendingWarp(null)
     setDeferredVirus(null)
+    setBoostBuff(0)
   }
 
   function resetCards() {
@@ -317,7 +338,9 @@ function App() {
       virusState && attachedVirusUid
         ? (virusState.hands[currentIndex].find((item) => item.uid === attachedVirusUid) ?? null)
         : null
-    const withVirus = playWithVirus(virusPlay, command, attachedCard, currentIndex)
+    // บัพ Booster ที่ติดอยู่ถูกบวกเข้าก้าวของ Movement ใบนี้ก่อน แล้ว Virus (เช่น ขาหัก) ค่อยปรับต่อ (M4.4a)
+    const boostedCommand = withBoostBuff(command, boostBuff)
+    const withVirus = playWithVirus(virusPlay, boostedCommand, attachedCard, currentIndex)
 
     const played = playCard(cardState, currentIndex, cardUid)
     setCardState(played.state)
@@ -356,9 +379,15 @@ function App() {
       result.pendingWarp && result.virus ? { ...result.pendingWarp, source: 'virus' } : result.pendingWarp,
     )
     setDeferredVirus(result.deferred)
+    // บัพ Booster: หยุดบน Booster (จาก Movement หรือ Virus ที่ทำงานทันที) ได้บัพเพิ่ม / Crash ล้างบัพทั้งหมด
+    const nextBuff = nextBoostBuff({ buff: boostBuff, gained: result.boostGained, crashes: result.crashes })
+    setBoostBuff(nextBuff)
     const virusOwner = nameOf(currentIndex)
     setLastMove({
       ...buildMovementFields(command.label, result.movement, robo.facing),
+      boostApplied: result.movement.cancelled ? 0 : boostBuff,
+      boostTotal: nextBuff,
+      boostCleared: result.crashes > 0 && boostBuff + result.boostGained > 0,
       viruses: info.viruses,
       attached: info.attached,
       virusResult: result.virus ? summarizeVirus(result.virus, virusOwner) : null,
@@ -433,6 +462,8 @@ function App() {
       setRobo(ran.robo)
       setPlacedObstacles(ran.obstacles)
       if (ran.crashes > 0) setCrashCount(crashCount + ran.crashes)
+      const nextBuff = nextBoostBuff({ buff: boostBuff, gained: ran.boostGained, crashes: ran.crashes })
+      setBoostBuff(nextBuff)
       setPendingWarp(ran.pendingWarp ? { ...ran.pendingWarp, source: 'virus' } : null)
       setDeferredVirus(null)
       setLastMove({
@@ -441,6 +472,8 @@ function App() {
         warp: done.warp,
         magnetEvents: done.magnetEvents,
         virusDeferred: null,
+        boostTotal: nextBuff,
+        boostCleared: ran.crashes > 0 && boostBuff + ran.boostGained > 0,
         virusResult: summarizeVirus(ran.virus, players[deferredVirus.ownerIndex]?.name ?? '?'),
       })
       return
@@ -580,6 +613,7 @@ function App() {
     setLastMove(null)
     setPendingWarp(null)
     setDeferredVirus(null)
+    setBoostBuff(0)
     resetObstacles()
     setPlacedObstacles(buildScenarioObstacles(scenario))
     setCardState(buildScenarioCardState(scenario, readyPlayers.length))
@@ -683,6 +717,7 @@ function App() {
     // จะย้ายไปผูกกับระบบรอบจริงใน M5
     if (nextIndex === firstPlayerIndex) {
       setPlacedObstacles(tickDamage(placedObstacles))
+      setBoostBuff(0) // บัพ Booster หมดอายุตอนจบ Turn (ผู้เล่นคนสุดท้ายหยุดบน Booster ก็ไม่ข้ามไปรอบถัดไป)
       setVirusPlay(endTurnRound(virusPlay)) // แอนตี้ไวรัส+ หมดอายุตอนจบ Turn (โล่แอนตี้ไวรัสใบถัดไปและคิวยังอยู่)
     }
 
@@ -856,6 +891,7 @@ function App() {
               virusDiscardCount={virusState ? virusState.discardPile.length : 0}
               virusSwapped={virusSwapped}
               virusPlay={virusPlay}
+              boostBuff={boostBuff}
               attachedVirusUid={attachedVirusUid}
               cardLog={cardLog}
               onStartTurn={handleStartTurn}

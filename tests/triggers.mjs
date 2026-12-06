@@ -285,7 +285,8 @@ test("triggers สอดคล้องกับ extraSteps / blocked / returned
     "hole",
     "hole",
     "hole",
-    ...FROZEN_TYPES,
+    // Booster/Booster+ มีไฟล์ทดสอบของตัวเอง (tests/booster.mjs) และมี trigger "extend" ที่ไม่ใช่ Oil จึงไม่รวมในตัวสุ่มนี้ (M4.4a)
+    ...FROZEN_TYPES.filter((id) => !id.startsWith("booster")),
   ];
   const seen = {
     block: 0,

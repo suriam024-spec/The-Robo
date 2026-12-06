@@ -31,6 +31,9 @@ const DAMAGE_DURATIONS = {
   magnet: 1,
   destroyer: 3,
   spring: 2,
+  // M4.4a: ค่าตาม GDD v0.2 หัวข้อ 17 (OWNER อนุมัติ M4.4 ข้อ 7)
+  booster: 1,
+  "booster-plus": 3,
 };
 
 export function getObstacleType(typeId) {

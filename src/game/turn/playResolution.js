@@ -4,12 +4,32 @@
 //
 // ถ้า Movement จบด้วย Hole ที่ต้องเลือกปลายทาง (pendingWarp) ผลของ Virus จะ "รอ" (deferred) จนผู้เล่นเลือกปลายทางเสร็จ
 // แล้วผู้เรียกเรียก resolveDeferredVirus ด้วย Robo/Obstacle หลังวาร์ป (Movement → Virus ตามลำดับ)
+//
+// M4.4a — บัพของ The Booster / Booster+ (OWNER ตัดสินแล้ว):
+//   Robo หยุดบน Booster → ได้บัพ +1 / +2 ก้าว (resolvePlay รายงานใน boostGained รวมของ Movement และ Virus ที่ทำงานทันที)
+//   บัพบวกเข้าจำนวนก้าวของ Movement ทุกใบที่เล่นต่อจากนั้น (withBoostBuff) ก่อนที่ Virus จะปรับ (เช่น ขาหักลดทีหลัง)
+//   บัพอยู่จนจบเทิร์น (ผู้เล่นคนสุดท้ายของรอบกดจบตา) หรือจน Robo Crash (nextBoostBuff) ไม่ถูกใช้หมดไปกับใบเดียว
+//   Movement ที่ถูกโคตรไวรัสยกเลิกก็ไม่ทำให้บัพหาย
 
 import { applyMovementCommand } from "../movement/movement.js";
 import { damageObstacle, getDamageDuration } from "../obstacles/obstacles.js";
 import { applyObstacleVirus } from "../viruses/obstacleVirus.js";
 
 const OPPOSITE = { UP: "DOWN", DOWN: "UP", LEFT: "RIGHT", RIGHT: "LEFT" };
+
+// บวกบัพเข้าจำนวนก้าวของคำสั่งเดิน (ใช้กับ Movement ทุกใบรวมการ์ดหันที่ปกติเดิน 0 ก้าว) ไม่แก้คำสั่งเดิม
+// เรียกก่อน playWithVirus เพื่อให้ Virus (เช่น ขาหัก) ปรับจำนวนก้าวหลังจากบวกบัพแล้ว
+export function withBoostBuff(command, buff) {
+  if (!(buff > 0)) return command;
+  return { ...command, steps: command.steps + buff };
+}
+
+// บัพหลังเล่น Movement 1 ใบ: Crash (ตกแมพ/พัง/Crash จาก Virus) ล้างบัพทั้งหมด (รวมบัพที่เพิ่งได้ในใบนี้) ไม่เช่นนั้นบวกบัพที่ได้ใหม่
+// (ล้างตอนจบเทิร์นทำที่ผู้เรียก: ตั้งเป็น 0)
+export function nextBoostBuff({ buff, gained, crashes }) {
+  if (crashes > 0) return 0;
+  return buff + gained;
+}
 
 // ทำให้ Obstacle ที่เอนจินรายงานว่าทำงานแล้ว ชำรุดตามระยะของชนิดนั้น (เหมือน App.damagePlacedObstacle)
 export function applyDamageUids(obstacles, uids) {
@@ -42,6 +62,7 @@ function runVirus({ robo, obstacles, boardSize, immediate, travel }) {
     robo: virus.robo,
     obstacles: virus.obstacles,
     crashes: virus.crashes,
+    boostGained: virus.immediate?.engine?.boostGained ?? 0,
     pendingWarp: virus.pendingWarp,
     virus: {
       uid: immediate.uid,
@@ -58,6 +79,7 @@ function runVirus({ robo, obstacles, boardSize, immediate, travel }) {
 //  คืนค่า {
 //    robo, obstacles,    สถานะหลังจบทั้ง Movement และ Virus
 //    crashes,            จำนวน Crash ที่เพิ่มทั้งหมด (Movement + Virus)
+//    boostGained,        บัพ Booster ที่ได้ในใบนี้ทั้งหมด (Movement + Virus ที่ทำงานทันที) ดู nextBoostBuff
 //    pendingWarp,        รอเลือกปลายทาง Hole (จาก Movement หรือจาก Virus) หรือ null
 //    movement,           { cancelled, command, engine } (engine = ผลดิบของเอนจินเดิน หรือ null เมื่อถูกยกเลิก)
 //    virus,              ผลของ Virus กลุ่ม 3 (ดู applyObstacleVirus + uid/typeId/ownerIndex) หรือ null
@@ -67,6 +89,7 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
   let currentRobo = robo;
   let list = obstacles;
   let crashes = 0;
+  let boostGained = 0;
   let pendingWarp = null;
   let movement;
 
@@ -83,6 +106,7 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
     currentRobo = engine.robo;
     list = applyDamageUids(obstacles, engine.damageUids);
     crashes += engine.crashed || engine.destroyed ? 1 : 0;
+    boostGained += engine.boostGained;
     pendingWarp = engine.pendingWarp;
   }
 
@@ -103,6 +127,7 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
       currentRobo = ran.robo;
       list = ran.obstacles;
       crashes += ran.crashes;
+      boostGained += ran.boostGained;
       pendingWarp = ran.pendingWarp;
       virus = ran.virus;
     }
@@ -112,6 +137,7 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
     robo: currentRobo,
     obstacles: list,
     crashes,
+    boostGained,
     pendingWarp,
     movement,
     virus,
@@ -120,7 +146,7 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
 }
 
 // ผลของ Virus ที่รอ (deferred) หลังผู้เล่นเลือกปลายทาง Hole เสร็จ (robo/obstacles = สถานะหลังวาร์ปและ Magnet แล้ว)
-// คืนค่า { robo, obstacles, crashes, pendingWarp, virus }
+// คืนค่า { robo, obstacles, crashes, boostGained, pendingWarp, virus }
 export function resolveDeferredVirus({ robo, obstacles, boardSize, deferred }) {
   return runVirus({
     robo,
