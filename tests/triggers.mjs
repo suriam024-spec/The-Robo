@@ -20,6 +20,7 @@ import {
 // รายชื่อชนิดใน "ตัวสุ่ม" ของ fuzz ถูกล็อกไว้ (ทุกชนิดยกเว้น Spring และ Magnet ซึ่งมีไฟล์ทดสอบของตัวเอง)
 // ชนิดที่ทำเพิ่มภายหลังไม่ต้องแก้ไฟล์นี้ เพราะไม่อยู่ในตัวสุ่ม
 // (เมื่อชนิดของการ์ดอย่าง Booster/Shuffler ฯลฯ ได้พฤติกรรมจริงใน M4/M5 จึงค่อยปรับไฟล์นี้อีกครั้ง)
+const CARD_TYPES = ["shuffler", "reset", "blue-screen", "support"];
 const FROZEN_TYPES = [
   "wall",
   "oil",
@@ -217,7 +218,7 @@ test("Scrap ที่ชำรุด / ยืนบน Scrap แล้วเด�
   );
 });
 
-test("Hole ที่ชำรุด / ยืนบน Hole แล้วเดินออก / ชนิดที่ยังไม่ทำ → ไม่นับว่าทำงาน", () => {
+test("Hole ที่ชำรุด / ยืนบน Hole แล้วเดินออก / ชนิดที่ยังไม่ทำ (Protect — เลื่อนไป M5) → ไม่นับว่าทำงาน", () => {
   assert.deepEqual(
     run(right, "walk-plus", [ob("h1", "hole", 4, 5, 1), ob("h2", "hole", 0, 0)])
       .triggers,
@@ -231,9 +232,9 @@ test("Hole ที่ชำรุด / ยืนบน Hole แล้วเดิ
     [],
   );
   const others = [
-    ob("a", "booster", 4, 5),
-    ob("b", "shuffler", 4, 6),
-    ob("c", "reset", 4, 7),
+    ob("a", "protect", 4, 5),
+    ob("b", "protect", 4, 6),
+    ob("c", "protect", 4, 7),
   ];
   assert.deepEqual(run(right, "walk-plus-plus", others).triggers, []);
 });
@@ -285,8 +286,11 @@ test("triggers สอดคล้องกับ extraSteps / blocked / returned
     "hole",
     "hole",
     "hole",
-    // Booster/Booster+ มีไฟล์ทดสอบของตัวเอง (tests/booster.mjs) และมี trigger "extend" ที่ไม่ใช่ Oil จึงไม่รวมในตัวสุ่มนี้ (M4.4a)
-    ...FROZEN_TYPES.filter((id) => !id.startsWith("booster")),
+    // Booster/Booster+ และชนิดที่ผูกการ์ด (Shuffler/Reset/Blue Screen/Support) มีไฟล์ทดสอบของตัวเอง (tests/booster.mjs, tests/cardEffects.mjs)
+    // และมี trigger ชนิดใหม่ที่ไม่อยู่ในตารางของไฟล์นี้ จึงไม่รวมในตัวสุ่มนี้ (M4.4a/M4.4b)
+    ...FROZEN_TYPES.filter(
+      (id) => !id.startsWith("booster") && !CARD_TYPES.includes(id),
+    ),
   ];
   const seen = {
     block: 0,

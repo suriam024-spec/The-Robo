@@ -27,6 +27,9 @@
 //                      เทียบโค้ดก่อน/หลังกับอินพุตทั้ง 20,000 กรณีของ fuzz นี้: 12,525 กรณีที่ไม่มี Booster บนกระดาน ผลเหมือนเดิมทุกฟิลด์
 //                      / 7,475 กรณีที่มี Booster ต่างกัน 93 กรณี และทุกกรณีที่ต่างมี Booster ทำงาน
 //                      (7bd042dbc456a8d2 คือรหัสของ Booster แบบ "เดินเพิ่มทันที" ที่ OWNER แก้ความเข้าใจภายหลัง ไม่ใช้แล้ว)
+//   10f33516d3b31d35 = หลังเพิ่ม Shuffler / Blue Screen / Support / Reset (M4.4b, OWNER อนุมัติแก้ไฟล์ล็อก): หยุดบนช่อง → รายงานเหตุการณ์การ์ด (Reset พา Robo กลับ Starting Point)
+//                      ทั้ง 4 ชนิดอยู่ในตัวสุ่ม (FROZEN_TYPES) อยู่แล้ว เทียบโค้ดก่อน/หลังกับอินพุตทั้ง 20,000 กรณีของ fuzz นี้:
+//                      7,952 กรณีที่ไม่มีชนิดใหม่บนกระดาน ผลเหมือนเดิมทุกฟิลด์ / 12,048 กรณีที่มี ต่างกัน 185 กรณี และทุกกรณีที่ต่างมีเหตุการณ์การ์ดทำงาน
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -71,7 +74,7 @@ const FROZEN_TYPES = [
 ];
 
 // รหัสสรุปผลของโค้ดปัจจุบัน (แก้ได้เฉพาะเมื่อ OWNER อนุมัติเปลี่ยนกติกา และต้องบันทึกประวัติด้านบน)
-const GOLDEN_FUZZ = "42f9894075e00a09";
+const GOLDEN_FUZZ = "10f33516d3b31d35";
 const FUZZ_CASES = 20000;
 
 let passed = 0;
@@ -624,11 +627,11 @@ test("Hole: Robo ยืนบน Hole แล้วสั่งเดินออ
   assert.deepEqual(r.robo, { row: 4, col: 6, facing: "RIGHT" });
 });
 
-test("ชนิดของการ์ดที่ยังไม่ทำ (Support/Shuffler/Reset) ยังไม่มีผลต่อการเดิน", () => {
+test("ชนิดที่ยังไม่ทำ (Protect — เลื่อนไป M5) ยังไม่มีผลต่อการเดิน", () => {
   const others = [
-    ob("a", "support", 3, 4),
-    ob("b", "shuffler", 2, 4),
-    ob("c", "reset", 1, 4),
+    ob("a", "protect", 3, 4),
+    ob("b", "protect", 2, 4),
+    ob("c", "protect", 1, 4),
   ];
   const r = applyMovementCommand(
     { row: 4, col: 4, facing: "UP" },
@@ -665,7 +668,11 @@ test("Obstacles: 14 ชนิด และตัวช่วยชนิด/ร�
     wall: 0,
     booster: 1, // M4.4a: ตาม GDD v0.2 หัวข้อ 17 (เดิม 0 ตอนยังไม่ทำ)
     "booster-plus": 3,
-    shuffler: 0, // ยังไม่ทำ (M4.4b)
+    shuffler: 3, // M4.4b: ตาม GDD v0.2 หัวข้อ 17
+    reset: 3,
+    "blue-screen": 2,
+    support: 2,
+    protect: 0, // ยังไม่ทำ (M5)
   };
   for (const [id, d] of Object.entries(durations))
     assert.equal(getDamageDuration(id), d);

@@ -2,8 +2,8 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// M4.4a: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Booster / Booster+ แบบบัพ, Crash ล้างบัพ, ซ่อมได้ใช่ไหม? ซ่อม Booster ใต้ Robo)
-// สถานการณ์ของ M4.3 กลุ่ม 3 (Virus ซ่อม/ทำให้ชำรุด Obstacle) ผ่านแล้ว ตัดออก อยู่ใน commit b1dc8ab
+// M4.4b: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Blue Screen/Support, Shuffler/Reset, ซ่อมได้ใช่ไหม? ซ่อม Support ใต้ Robo)
+// สถานการณ์ของ M4.4a (Booster แบบบัพ) ผ่านแล้ว ตัดออก อยู่ใน commit 9af72ee / ของ M4.3 กลุ่ม 3 อยู่ใน commit b1dc8ab
 // สถานการณ์ของกลุ่ม 2 (โคตรไวรัส / แอนตี้ไวรัส) ถูกตัดออกแล้ว: ตรรกะล็อกไว้ใน tests/virusBlock.mjs และอยู่ใน git commit d89ea14
 // สถานการณ์ของกลุ่ม 1 อยู่ใน commit 22abc4d (ส่วนของ M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
@@ -40,64 +40,21 @@ const VIRUS_PILE = ["broken-leg", "backtrack", "i-take", "loose-bolt"];
 
 export const DEV_SCENARIOS = [
   {
-    id: "booster-buff",
-    title: "1. Booster / Booster+ (ได้บัพ แล้วบวกให้ Movement ใบถัดไป)",
+    id: "card-blue-support",
+    title: "1. Blue Screen และ Support (ทุกคนทิ้ง 1 ใบ / ทุกคนจั่วเพิ่ม 1 ใบ)",
     summary:
-      "Booster ที่ แถว 5 · คอลัมน์ 4 และ Booster+ ที่ แถว 5 · คอลัมน์ 6: ผู้เล่นคนแรกเดินไปหยุดบน Booster ได้บัพ +1 ก้าว ผู้เล่นคนถัดไปจึงเดินเพิ่ม และบัพอยู่จนจบเทิร์น (ใช้ผู้เล่น 3 คนแรก)",
+      "Blue Screen ที่ แถว 5 · คอลัมน์ 4 และ Support ที่ แถว 5 · คอลัมน์ 5: ผู้เล่นคนแรกเดินไปหยุดบน Blue Screen ทุกคนทิ้งการ์ดเดินคนละ 1 ใบ แล้วคนถัดไปเดินไปหยุดบน Support ทุกคนจั่วเพิ่ม 1 ใบ (ใช้ผู้เล่น 3 คนแรก)",
     playerCount: 3,
     boardSize: 9,
     robo: { row: 4, col: 1, facing: "RIGHT" },
     obstacles: [
-      { typeId: "booster", row: 4, col: 3 },
-      { typeId: "booster-plus", row: 4, col: 5 },
+      { typeId: "blue-screen", row: 4, col: 3 },
+      { typeId: "support", row: 4, col: 4 },
     ],
     cards: {
       hands: [
         ["walk-plus", "walk", "walk", "walk"],
         ["walk", "walk", "walk", "walk"],
-        ["turn-left", "walk", "walk", "walk"],
-      ],
-      drawPile: WALK_PILE,
-      discardPile: [],
-    },
-    virus: {
-      hands: [
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-      ],
-      drawPile: VIRUS_PILE,
-      discardPile: [],
-    },
-    steps: [
-      "กด เปิด Hand ของ Player 1 แล้วกดการ์ด Walk+ (หยุดบน Booster ได้บัพ ยังไม่เดินเพิ่ม)",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แล้วกดการ์ด Walk (บัพถูกบวก เดิน 2 ช่อง ไปหยุดบน Booster+ ได้บัพเพิ่ม)",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 3 กด เปิด Hand แล้วกดการ์ด Turn Left (การ์ดหันก็เดินตามบัพ)",
-      "กด จบตา (Player 3 เป็นคนสุดท้าย รอบนี้จบ บัพหมดอายุ) แล้วกด เริ่มตา ของ Player 1 เล่น Walk ในรอบใหม่ (เดินแค่ 1 ช่อง)",
-    ],
-    expect: [
-      'ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 4 (เดิน 2 ช่องไปหยุดบน Booster ยังไม่เดินเพิ่ม) ผลท้ายข้อความ: หยุดบน Booster ได้บัพ +1 ก้าว (Booster ชำรุด 1 อัน) · บัพ Booster ที่ติดอยู่ตอนนี้ +1 ก้าว (หมดเมื่อจบเทิร์น) / ใต้กล่อง VIRUS ที่รอผลมีบรรทัด "บัพ Booster ที่ติดอยู่ +1 ก้าว" / Booster แสดงเป็นชำรุด',
-      "ข้อ 2: Robo ไปที่ แถว 5 · คอลัมน์ 6 (Walk 1 ช่อง + บัพ 1 = เดิน 2 ช่อง ไปหยุดบน Booster+) ผลท้ายข้อความ: บัพ Booster +1 ก้าวถูกบวกเข้าการ์ดใบนี้ · หยุดบน Booster+ ได้บัพ +2 ก้าว (Booster ชำรุด 1 อัน) · บัพ Booster ที่ติดอยู่ตอนนี้ +3 ก้าว / บรรทัดบัพในกล่องแสดง +3",
-      "ข้อ 3: Robo หันขึ้นและไปที่ แถว 2 · คอลัมน์ 6 (Turn Left เดิน 0 ช่อง + บัพ 3 = เดิน 3 ช่อง) ผลท้ายข้อความ: บัพ Booster +3 ก้าวถูกบวกเข้าการ์ดใบนี้ · บัพ Booster ที่ติดอยู่ตอนนี้ +3 ก้าว",
-      "ข้อ 4: หลัง Player 3 จบตา รอบจบ (Booster ที่ชำรุด 1 Turn กลับมาใช้ได้ ส่วน Booster+ ยังชำรุด) Player 1 เล่น Walk แล้ว Robo ไปที่ แถว 1 · คอลัมน์ 6 (เดินแค่ 1 ช่อง ไม่มีข้อความบัพ) และบรรทัดบัพในกล่องหายไป",
-    ],
-  },
-  {
-    id: "booster-crash",
-    title: "2. Crash ล้างบัพ",
-    summary:
-      "Booster ที่ แถว 5 · คอลัมน์ 4 และ Destroyer ที่ แถว 5 · คอลัมน์ 8: ผู้เล่นคนแรกได้บัพ ผู้เล่นคนที่สองเดินชน Destroyer (Crash) บัพจึงหายหมด (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 1, facing: "RIGHT" },
-    obstacles: [
-      { typeId: "booster", row: 4, col: 3 },
-      { typeId: "destroyer", row: 4, col: 7 },
-    ],
-    cards: {
-      hands: [
-        ["walk-plus", "walk", "walk", "walk"],
-        ["walk-plus-plus", "walk", "walk", "walk"],
         ["walk", "walk", "walk", "walk"],
       ],
       drawPile: WALK_PILE,
@@ -113,28 +70,74 @@ export const DEV_SCENARIOS = [
       discardPile: [],
     },
     steps: [
-      "กด เปิด Hand ของ Player 1 แล้วกดการ์ด Walk+ (ได้บัพ +1)",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แล้วกดการ์ด Walk++ (3 + บัพ 1 = 4 ช่อง ไปถึง Destroyer ที่ แถว 5 · คอลัมน์ 8 พัง Crash)",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 3 กด เปิด Hand แล้วกดการ์ด Walk (เดินแค่ 1 ช่อง เพราะบัพหายไปแล้ว)",
+      "กด เปิด Hand ของ Player 1 แล้วกดการ์ด Walk+ (หยุดบน Blue Screen) ดูข้อความผลการเดิน แล้วเปิด Hand ของแต่ละคนดูจำนวนการ์ด",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แล้วกดการ์ด Walk (หยุดบน Support) ดูข้อความผลการเดิน แล้วเปิด Hand ของแต่ละคนดูจำนวนการ์ด",
     ],
     expect: [
-      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 4 ได้บัพ +1 ก้าว (ติดอยู่ +1)",
-      "ข้อ 2: Robo เดิน 4 ช่อง (Walk++ 3 + บัพ 1) พัง Crash +1 กลับ Starting Point ที่ แถว 5 · คอลัมน์ 5 หันขวา / CRASH เป็น 1 / ผลท้ายข้อความ: บัพ Booster +1 ก้าวถูกบวกเข้าการ์ดใบนี้ · Crash ทำให้บัพ Booster หายทั้งหมด / บรรทัดบัพในกล่องหายไป",
-      "ข้อ 3: Player 3 เล่น Walk แล้ว Robo ไปที่ แถว 5 · คอลัมน์ 6 (เดินแค่ 1 ช่อง เพราะบัพหายไปแล้ว) CRASH ยังเป็น 1",
+      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 4 (เดิน 2 ช่องไปหยุดบน Blue Screen) ผลท้ายข้อความ: The Blue Screen ทำงาน: ทุกคนทิ้งการ์ดเดินคนละ 1 ใบ (ทิ้งรวม 3 ใบ) / ไม่บอกว่าทิ้งใบไหน / เปิด Hand ดู: Player 1 เหลือ 2 ใบ, Player 2 มี 3 ใบ, Player 3 มี 3 ใบ / Blue Screen แสดงเป็นชำรุด",
+      "ข้อ 2: Robo ไปที่ แถว 5 · คอลัมน์ 5 ผลท้ายข้อความ: The Support ทำงาน: ทุกคนจั่วการ์ดเดินเพิ่ม 1 ใบ (จั่วรวม 3 ใบ) / เปิด Hand ดู: Player 1 มี 3 ใบ, Player 2 มี 3 ใบ (เล่นไป 1 ใบแล้วจั่ว 1 ใบ), Player 3 มี 4 ใบ / Support แสดงเป็นชำรุด",
     ],
   },
   {
-    id: "booster-repair",
-    title: "3. ซ่อมได้ใช่ไหม? ซ่อม Booster ใต้ Robo (ได้บัพ)",
+    id: "card-shuffler-reset",
+    title:
+      "2. Shuffler และ Reset (สับการ์ดทุกคน / Robo กลับ Starting Point และเติมมือ)",
     summary:
-      "Booster ที่ชำรุดอยู่ข้างหน้า Robo: Player 1 แนบ ซ่อมได้ใช่ไหม? แล้วเดินไปหยุดบน Booster → Booster ถูกซ่อมและทำงานเหมือน Robo เพิ่งก้าวลง ได้บัพ +1 (ใช้ผู้เล่น 2 คนแรก)",
+      "Shuffler ที่ แถว 5 · คอลัมน์ 4 และ Reset ที่ แถว 5 · คอลัมน์ 5: ผู้เล่นคนแรกเดินไปหยุดบน Shuffler ทุกคนคืนการ์ดแล้วจั่วใหม่เท่าเดิม แล้วคนถัดไปเดินไปหยุดบน Reset Robo กลับ Starting Point ทุกคนเติมมือถึง 4 ใบ (Player 3 เริ่มมีมือ 2 ใบ Virus 1 ใบ) (ใช้ผู้เล่น 3 คนแรก)",
+    playerCount: 3,
+    boardSize: 9,
+    robo: { row: 4, col: 1, facing: "RIGHT" },
+    obstacles: [
+      { typeId: "shuffler", row: 4, col: 3 },
+      { typeId: "reset", row: 4, col: 4 },
+    ],
+    cards: {
+      hands: [
+        ["walk-plus", "walk", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
+        ["walk", "walk"],
+      ],
+      drawPile: [
+        "turn-left",
+        "turn-right",
+        "walk-plus",
+        "walk-plus-plus",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+      ],
+      discardPile: [],
+    },
+    virus: {
+      hands: [
+        ["broken-leg", "backtrack"],
+        ["broken-leg", "backtrack"],
+        ["broken-leg"],
+      ],
+      drawPile: VIRUS_PILE,
+      discardPile: [],
+    },
+    steps: [
+      "กด เปิด Hand ของ Player 1 แล้วกดการ์ด Walk+ (หยุดบน Shuffler) ดูข้อความ จำนวนการ์ดในมือทุกคนต้องเท่าเดิม (Player 1 เหลือ 3 ใบ, Player 2 มี 4 ใบ, Player 3 มี 2 ใบ)",
+      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แล้วกดการ์ด Walk (หยุดบน Reset) ดูตำแหน่ง Robo ข้อความ และเปิด Hand ของ Player 3 ดูจำนวนการ์ดและ Virus",
+    ],
+    expect: [
+      "ข้อ 1: Robo ไปที่ แถว 5 · คอลัมน์ 4 (เดิน 2 ช่องไปหยุดบน Shuffler) ผลท้ายข้อความ: The Shuffler ทำงาน: ทุกคนคืนการ์ดเดินเข้ากองแล้วสับ จั่วกลับเท่าเดิม / จำนวนการ์ดในมือเท่าเดิม: Player 1 มี 3 ใบ, Player 2 มี 4 ใบ, Player 3 มี 2 ใบ (ใบที่ได้เป็นการสุ่มใหม่ จึงอาจไม่ใช่ใบเดิม)",
+      "ข้อ 2: Robo กลับ Starting Point ที่ แถว 5 · คอลัมน์ 5 หันขวาเท่าเดิม CRASH ยังเป็น 0 (ไม่นับ Crash) ผลท้ายข้อความ: The Reset ทำงาน: Robo กลับ Starting Point (ไม่นับ Crash) ทุกคนเติมการ์ดเดินถึง 4 ใบ (จั่วรวม 4 ใบ) และ Virus ถึง 2 ใบ (จั่วรวม 1 ใบ) / ทุกคนมีการ์ดเดิน 4 ใบ และ Virus 2 ใบ (Player 3 เดิมมีการ์ดเดิน 2 ใบ Virus 1 ใบ)",
+    ],
+  },
+  {
+    id: "card-repair-support",
+    title: "3. ซ่อมได้ใช่ไหม? ซ่อม Support ใต้ Robo (ทุกคนจั่วเพิ่ม)",
+    summary:
+      "Support ที่ชำรุดอยู่ข้างหน้า Robo: Player 1 แนบ ซ่อมได้ใช่ไหม? แล้วเดินไปหยุดบน Support → Support ถูกซ่อมและทำงานเหมือน Robo เพิ่งก้าวลง ทุกคนจั่วเพิ่ม 1 ใบ (ใช้ผู้เล่น 2 คนแรก)",
     playerCount: 2,
     boardSize: 9,
     robo: { row: 4, col: 1, facing: "RIGHT" },
-    obstacles: [{ typeId: "booster", row: 4, col: 2, damagedTurns: 1 }],
+    obstacles: [{ typeId: "support", row: 4, col: 2, damagedTurns: 1 }],
     cards: {
       hands: [
-        ["walk", "walk", "walk", "walk"],
         ["walk", "walk", "walk", "walk"],
         ["walk", "walk", "walk", "walk"],
       ],
@@ -145,18 +148,17 @@ export const DEV_SCENARIOS = [
       hands: [
         ["repair-yes", "broken-leg"],
         ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
       ],
       drawPile: VIRUS_PILE,
       discardPile: [],
     },
     steps: [
       "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ซ่อมได้ใช่ไหม? แล้วกดการ์ด Walk",
-      "กด จบตา แล้วกด เริ่มตา ของ Player 2 กด เปิด Hand แล้วกดการ์ด Walk (เดินตามบัพ 2 ช่อง)",
+      "ดูข้อความผลการเดิน แล้วเปิด Hand ของ Player 1 (ควรมี 4 ใบ) และของ Player 2 (ควรมี 5 ใบ)",
     ],
     expect: [
-      "ข้อ 1: ก่อนกดเล่น ใต้การ์ด Movement ขึ้นข้อความ แนบ ซ่อมได้ใช่ไหม? ไว้แล้ว: ผลเกิดทันทีหลัง Movement ตานี้: ... / หลังกด Walk: Robo ไปที่ แถว 5 · คอลัมน์ 3 (หยุดบน Booster ที่ชำรุด Booster ถูกซ่อม Robo ไม่ขยับเพิ่ม) ผลท้ายข้อความ: Virus ซ่อมได้ใช่ไหม? (จาก Player 1): ซ่อม The Booster ที่ แถว 5 · คอลัมน์ 3 (ตัวนับชำรุด 1 → 0) → ผลที่ทำงานทันที: หยุดบน Booster ได้บัพ +1 ก้าว (Booster ชำรุด 1 อัน) · บัพ Booster ที่ติดอยู่ตอนนี้ +1 ก้าว",
-      "ข้อ 2: Player 2 เล่น Walk แล้ว Robo ไปที่ แถว 5 · คอลัมน์ 5 (Walk 1 ช่อง + บัพ 1 = เดิน 2 ช่อง) ผลท้ายข้อความ: บัพ Booster +1 ก้าวถูกบวกเข้าการ์ดใบนี้",
+      "ข้อ 1: ก่อนกดเล่น ใต้การ์ด Movement ขึ้นข้อความ แนบ ซ่อมได้ใช่ไหม? ไว้แล้ว: ผลเกิดทันทีหลัง Movement ตานี้: ... / หลังกด Walk: Robo ไปที่ แถว 5 · คอลัมน์ 3 (หยุดบน Support ที่ชำรุด) ผลท้ายข้อความ: Virus ซ่อมได้ใช่ไหม? (จาก Player 1): ซ่อม The Support ที่ แถว 5 · คอลัมน์ 3 (ตัวนับชำรุด 1 → 0) → ผลที่ทำงานทันที: The Support ทำงาน ... · The Support ทำงาน: ทุกคนจั่วการ์ดเดินเพิ่ม 1 ใบ (จั่วรวม 2 ใบ)",
+      "ข้อ 2: เปิด Hand ดู: Player 1 มี 4 ใบ (เล่นไป 1 ใบแล้วจั่ว 1 ใบ) และ Player 2 มี 5 ใบ (เกิน 4 ใบได้)",
     ],
   },
 ];

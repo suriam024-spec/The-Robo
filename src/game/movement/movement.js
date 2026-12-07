@@ -2,6 +2,7 @@
 // M3.3 — เพิ่มการตรวจ Obstacle ระหว่างเดิน (The Wall, The Hole, The Scrap, The Oil, The Destroyer, The Spring)
 // M3.3 Magnet — เพิ่มขั้น "หลังเดินจบ" (settle): ท้ายทุกคำสั่ง และหลังเลือกปลายทาง Hole เสร็จ (finishHoleWarp)
 // R2 — ลูปเดินไม่รู้จักชื่อชนิด Obstacle แล้ว: ถามทะเบียนใน obstacles/types/index.js แทน
+// M4.4b — Shuffler / Blue Screen / Support / Reset: หยุดบนช่อง → รายงาน cardEvents (Reset พา Robo กลับ Starting Point คงทิศ resetToStart = true)
 // M4.4a — The Booster / Booster+: หยุดบนช่อง → ได้บัพ +1 / +2 ก้าว (hook onLand ผล buff) ผลลัพธ์มีฟิลด์ boostGained เพิ่ม Robo ไม่ขยับ
 // M4.3 (Virus WITH กลุ่ม 1) — คำสั่งเดินเลือกใส่ได้อีก 2 ฟิลด์ (ไม่ใส่ = พฤติกรรมเดิมทุกอย่าง):
 //   reverse: true  → ถอยหลัง (เคลื่อนที่ไปทิศตรงข้ามกับทิศที่หัน ทิศหันคงเดิม) ใช้กับ "ย้อนรอย"
@@ -94,6 +95,8 @@ function createResult(robo, facingAfterTurn, nextRobo, stepsTaken, extra = {}) {
     stoppedBy: null, // ชนิด Obstacle ที่ทำให้ Robo หยุดบนช่อง (เช่น "scrap")
     destroyed: false, // Robo พังจาก The Destroyer (ผู้เรียกนับ Crash +1 แยกจากตกแมพ: crashed)
     extraSteps: 0, // จำนวนก้าวที่ได้เพิ่มจาก The Oil
+    cardEvents: [], // เหตุการณ์การ์ดจาก Shuffler/Blue Screen/Support/Reset ที่ทำงานในคำสั่งนี้: [{ uid, typeId, event }] (M4.4b) ผู้เรียกนำไปใช้กับกองการ์ด
+    resetToStart: false, // The Reset ทำงาน → Robo กลับ Starting Point (คงทิศ ไม่นับ Crash) (M4.4b)
     boostGained: 0, // บัพที่ Robo ได้จาก The Booster / Booster+ ในคำสั่งนี้ (จำนวนก้าวที่จะบวกให้ Movement ใบถัดไป) — ไม่ขยับ Robo (M4.4a)
     retreatSteps: 0, // จำนวนก้าวที่ The Spring ถอย/ดีด Robo (ไม่รวมใน stepsTaken)
     bounces: [], // The Spring ที่ทำงาน ตามลำดับ: [{ uid, distance }]
@@ -180,6 +183,8 @@ function moveCore(robo, command, boardSize, obstacles) {
   let retreatSteps = 0; // ก้าวที่ Spring ถอย/ดีด
   let extraSteps = 0;
   let boostGained = 0;
+  let resetToStart = false;
+  const cardEvents = [];
   let blockedBy = null;
   const damaged = []; // Obstacle ที่ทำงานแล้วและต้องชำรุด (เรียงตามเวลา)
   const triggerLog = []; // Obstacle ที่ทำงานแล้ว (ยังไม่นับผลที่หยุด Robo)
@@ -210,6 +215,8 @@ function moveCore(robo, command, boardSize, obstacles) {
       blockedBy,
       extraSteps,
       boostGained,
+      cardEvents: [...cardEvents],
+      resetToStart,
       retreatSteps,
       bounces: [...bounces],
       damageUids,
@@ -408,6 +415,27 @@ function moveCore(robo, command, boardSize, obstacles) {
       if (effect.damageUid) {
         damaged.push(effect.damageUid);
         worked.add(effect.damageUid);
+      }
+      break;
+    }
+    if (effect.kind === "card-event") {
+      // Shuffler / Blue Screen / Support / Reset (M4.4b): หยุดบนช่อง → รายงานเหตุการณ์การ์ด Obstacle ชำรุดทันที จบการเดินที่ช่องนี้
+      // Reset ยังพา Robo กลับ Starting Point (คงทิศ ไม่นับ Crash) ส่วนผลต่อการ์ดทำโดยผู้เรียก (game/turn/cardEffects.js)
+      triggerLog.push(makeTrigger(here, effect.kind));
+      cardEvents.push({
+        uid: here.uid,
+        typeId: here.typeId,
+        event: effect.event,
+      });
+      if (effect.damageUid) {
+        damaged.push(effect.damageUid);
+        worked.add(effect.damageUid);
+      }
+      if (effect.event === "reset") {
+        const start = getStartPosition(boardSize);
+        row = start.row;
+        col = start.col;
+        resetToStart = true;
       }
       break;
     }

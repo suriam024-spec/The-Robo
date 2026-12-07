@@ -34,6 +34,11 @@ const DAMAGE_DURATIONS = {
   // M4.4a: ค่าตาม GDD v0.2 หัวข้อ 17 (OWNER อนุมัติ M4.4 ข้อ 7)
   booster: 1,
   "booster-plus": 3,
+  // M4.4b: ค่าตาม GDD v0.2 หัวข้อ 17 (OWNER อนุมัติ M4.4 ข้อ 7)
+  shuffler: 3,
+  reset: 3,
+  "blue-screen": 2,
+  support: 2,
 };
 
 export function getObstacleType(typeId) {

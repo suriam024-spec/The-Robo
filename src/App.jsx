@@ -65,6 +65,7 @@ import {
   resolvePlay,
   withBoostBuff,
 } from './game/turn/playResolution.js'
+import { applyCardEvents } from './game/turn/cardEffects.js'
 import { getDirectionInfo } from './utils/describe.js'
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
@@ -183,6 +184,7 @@ function summarizeVirus(virus, ownerName) {
           magnetEvents: engine.magnetEvents,
           boostGained: engine.boostGained,
           boosters: boosterIds(engine),
+          cardEvents: engine.cardEvents,
         }
       : null,
   }
@@ -343,12 +345,12 @@ function App() {
     const withVirus = playWithVirus(virusPlay, boostedCommand, attachedCard, currentIndex)
 
     const played = playCard(cardState, currentIndex, cardUid)
-    setCardState(played.state)
     setCardPlayed(true)
-    if (attachedCard) {
-      // Virus ที่แนบไปกองทิ้ง (แม้ถูกยกเลิก) และจะถูกจั่วเติมให้ครบ 2 ใบตอนจบตา
-      setVirusState(playCard(virusState, currentIndex, attachedCard.uid).state)
-    }
+    // Virus ที่แนบไปกองทิ้ง (แม้ถูกยกเลิก) และจะถูกจั่วเติมให้ครบ 2 ใบตอนจบตา
+    // สถานะมือ/กองหลังเล่นใบนี้ตั้งค่าด้านล่างหลังรู้เหตุการณ์จาก Obstacle ที่ผูกการ์ด (M4.4b)
+    const virusAfterPlay = attachedCard
+      ? playCard(virusState, currentIndex, attachedCard.uid).state
+      : virusState
     setVirusPlay(withVirus.state)
     setAttachedVirusUid(null)
 
@@ -382,9 +384,18 @@ function App() {
     // บัพ Booster: หยุดบน Booster (จาก Movement หรือ Virus ที่ทำงานทันที) ได้บัพเพิ่ม / Crash ล้างบัพทั้งหมด
     const nextBuff = nextBoostBuff({ buff: boostBuff, gained: result.boostGained, crashes: result.crashes })
     setBoostBuff(nextBuff)
+    // เหตุการณ์การ์ดจาก Shuffler / Blue Screen / Support / Reset (M4.4b): ใช้กับมือและกองการ์ดของทุกคนต่อจากการเล่นใบนี้
+    const cardEffects = applyCardEvents({
+      events: result.cardEvents,
+      cardState: played.state,
+      virusState: virusAfterPlay,
+    })
+    setCardState(cardEffects.cardState)
+    setVirusState(cardEffects.virusState)
     const virusOwner = nameOf(currentIndex)
     setLastMove({
       ...buildMovementFields(command.label, result.movement, robo.facing),
+      cardReport: cardEffects.report,
       boostApplied: result.movement.cancelled ? 0 : boostBuff,
       boostTotal: nextBuff,
       boostCleared: result.crashes > 0 && boostBuff + result.boostGained > 0,
@@ -464,6 +475,10 @@ function App() {
       if (ran.crashes > 0) setCrashCount(crashCount + ran.crashes)
       const nextBuff = nextBoostBuff({ buff: boostBuff, gained: ran.boostGained, crashes: ran.crashes })
       setBoostBuff(nextBuff)
+      // เหตุการณ์การ์ดของ Virus ที่ทำงานหลังเลือกปลายทาง Hole (M4.4b)
+      const cardEffects = applyCardEvents({ events: ran.cardEvents, cardState, virusState })
+      setCardState(cardEffects.cardState)
+      setVirusState(cardEffects.virusState)
       setPendingWarp(ran.pendingWarp ? { ...ran.pendingWarp, source: 'virus' } : null)
       setDeferredVirus(null)
       setLastMove({
@@ -474,6 +489,7 @@ function App() {
         virusDeferred: null,
         boostTotal: nextBuff,
         boostCleared: ran.crashes > 0 && boostBuff + ran.boostGained > 0,
+        cardReport: cardEffects.report,
         virusResult: summarizeVirus(ran.virus, players[deferredVirus.ownerIndex]?.name ?? '?'),
       })
       return

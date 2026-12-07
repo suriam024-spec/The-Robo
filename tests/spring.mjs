@@ -449,8 +449,14 @@ test("เทียบกับผู้ตรวจอิสระ 40,000 กร
     "hole",
     "hole",
     "hole",
-    // Magnet มีไฟล์ทดสอบของตัวเอง / Booster-Booster+ ก็เช่นกัน (tests/booster.mjs, M4.4a) ผู้ตรวจอิสระในไฟล์นี้ไม่รู้จักทั้งสองกลุ่ม
-    ...typeIds.filter((id) => id !== "magnet" && !id.startsWith("booster")),
+    // Magnet มีไฟล์ทดสอบของตัวเอง / Booster-Booster+ (tests/booster.mjs, M4.4a) และชนิดที่ผูกการ์ด (tests/booster.mjs + tests/cardEffects.mjs, M4.4b) ก็เช่นกัน
+    // ผู้ตรวจอิสระในไฟล์นี้ไม่รู้จักชนิดเหล่านี้
+    ...typeIds.filter(
+      (id) =>
+        id !== "magnet" &&
+        !id.startsWith("booster") &&
+        !["shuffler", "reset", "blue-screen", "support"].includes(id),
+    ),
   ];
   const seen = {
     spring: 0,

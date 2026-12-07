@@ -1,9 +1,10 @@
-// tests/booster.mjs — ทดสอบ The Booster / The Booster+ (M4.4a) และการทำงานร่วมกับชนิดอื่น (รันด้วย: node tests/booster.mjs)
-// กติกา (OWNER ตัดสิน M4.4 ข้อ 1, 2, 7): ดูหัวไฟล์ src/game/obstacles/types/booster.js
+// tests/booster.mjs — ทดสอบ The Booster / The Booster+ แบบ "บัพ" (M4.4a) และการทำงานร่วมกับชนิดอื่น (รันด้วย: node tests/booster.mjs)
+// กติกา (OWNER ตัดสิน): ดูหัวไฟล์ src/game/obstacles/types/booster.js
 //   · ทำงานเมื่อ Robo หยุด/ลงพอดีบนช่อง (เดินผ่านไม่ทำงาน หยุดเพราะติด Wall ก็ทำงาน นับเฉพาะช่องที่ก้าวเข้าไปใหม่)
-//   · เดินเพิ่มทันที Booster 1 ก้าว / Booster+ 2 ก้าว ทิศเดิม เป็นก้าวปกติ (ตกแมพ/ชน Wall/ชนิดอื่นทำงาน)
-//   · ไปหยุดบน Booster อีกอัน → ทำงานต่อ / ชำรุดทันที Booster 1 Turn, Booster+ 3 Turns
-// ส่วนที่ 2: "ผู้ตรวจอิสระ" เขียนกติกาทุกชนิดแยกจากโค้ดเกม แล้วเทียบกับ applyMovementCommand บนสถานการณ์สุ่ม
+//   · Robo ไม่เดินเพิ่มทันที แต่ได้บัพ Booster +1 / Booster+ +2 ก้าว ชำรุดทันที (Booster 1 Turn, Booster+ 3 Turns)
+//   · บัพบวกเข้า Movement ทุกใบที่เล่นต่อจากนั้น (ใครก็ได้ รวมการ์ดหัน) บวกกันได้ จนจบเทิร์น หรือจน Robo Crash
+// ส่วนที่ 2: "ผู้ตรวจอิสระ" เขียนกติกาแยกจากโค้ดเกม เทียบกับ applyMovementCommand (ใบเดียว) และทั้งเทิร์น (หลายใบต่อเนื่อง)
+//   M4.4b: ผู้ตรวจอิสระรู้จักชนิดที่ผูกการ์ด (Shuffler/Blue Screen/Support/Reset) ด้วย: หยุดบนช่อง → รายงานเหตุการณ์ ชำรุด จบการเดิน (Reset พา Robo กลับ Starting Point)
 
 import assert from "node:assert/strict";
 import {
@@ -19,6 +20,12 @@ import {
   placeObstacle,
 } from "../src/game/obstacles/obstacles.js";
 import { applyObstacleVirus } from "../src/game/viruses/obstacleVirus.js";
+import {
+  applyDamageUids,
+  nextBoostBuff,
+  resolvePlay,
+  withBoostBuff,
+} from "../src/game/turn/playResolution.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -55,182 +62,127 @@ test("B3: ระยะชำรุด Booster 1 Turn / Booster+ 3 Turns แล�
   assert.ok(OBSTACLE_TYPES.some((t) => t.id === "booster-plus"));
 });
 
-test("B1/B2: ลงพอดีบน Booster แล้วเดินเพิ่ม 1 ก้าวทิศเดิม Booster ชำรุดทันที", () => {
+test("B1/B2: หยุดบน Booster → ได้บัพ +1 Robo ไม่เดินเพิ่ม Booster ชำรุดทันที", () => {
   const r = run(up(8, 4), "walk-plus", [ob("A", "booster", 6, 4)]);
-  assert.deepEqual(r.robo, up(4 + 1, 4));
+  assert.deepEqual(r.robo, up(6, 4));
   assert.equal(r.stepsTaken, 2);
-  assert.equal(r.boostSteps, 1);
+  assert.equal(r.boostGained, 1);
+  assert.equal(r.extraSteps, 0);
   assert.equal(r.retreatSteps, 0);
   assert.deepEqual(r.damageUids, ["A"]);
   assert.equal(r.crashed, false);
   assert.deepEqual(r.triggers, [
-    { uid: "A", typeId: "booster", effect: "extend" },
+    { uid: "A", typeId: "booster", effect: "buff" },
   ]);
 });
 
-test("B2: Booster+ เดินเพิ่ม 2 ก้าว", () => {
+test("B2: Booster+ ให้บัพ +2", () => {
   const r = run(up(8, 4), "walk-plus", [ob("A", "booster-plus", 6, 4)]);
-  assert.deepEqual(r.robo, up(4, 4));
-  assert.equal(r.boostSteps, 2);
+  assert.deepEqual(r.robo, up(6, 4));
+  assert.equal(r.boostGained, 2);
   assert.deepEqual(r.damageUids, ["A"]);
 });
 
-test("B1: เดินผ่าน Booster กลางทางไม่ทำงาน", () => {
+test("B1: เดินผ่าน Booster กลางทางไม่ทำงาน (ไม่ได้บัพ ไม่ชำรุด)", () => {
   const r = run(up(8, 4), "walk-plus-plus", [ob("A", "booster", 7, 4)]);
   assert.deepEqual(r.robo, up(5, 4));
-  assert.equal(r.boostSteps, 0);
+  assert.equal(r.boostGained, 0);
   assert.deepEqual(r.damageUids, []);
   assert.deepEqual(r.triggers, []);
 });
 
-test("B1: ยืนบน Booster อยู่แล้ว แค่หัน หรือเดินออก ไม่ทำงาน", () => {
+test("B1: ยืนบน Booster อยู่แล้ว แค่หัน หรือเดินออก ไม่ได้บัพ", () => {
   const turn = run(up(6, 4), "turn-left", [ob("A", "booster", 6, 4)]);
   assert.deepEqual(turn.robo, { row: 6, col: 4, facing: "LEFT" });
-  assert.equal(turn.boostSteps, 0);
+  assert.equal(turn.boostGained, 0);
   assert.deepEqual(turn.damageUids, []);
   const out = run(up(6, 4), "walk", [ob("A", "booster", 6, 4)]);
   assert.deepEqual(out.robo, up(5, 4));
-  assert.deepEqual(out.damageUids, []);
+  assert.equal(out.boostGained, 0);
 });
 
-test("B1: หยุดบน Booster เพราะก้าวต่อไปติด Wall ก็ทำงาน (ก้าวเพิ่มติด Wall ไม่ขยับ แต่ Booster ชำรุด)", () => {
+test("B1: หยุดบน Booster เพราะก้าวต่อไปติด Wall ก็ได้บัพ (ถือว่าสิ้นสุดการเดิน)", () => {
   const r = run(up(8, 4), "walk-plus-plus", [
     ob("A", "booster", 6, 4),
     ob("W", "wall", 5, 4),
   ]);
   assert.deepEqual(r.robo, up(6, 4));
   assert.equal(r.blocked, true);
-  assert.equal(r.boostSteps, 1);
+  assert.equal(r.boostGained, 1);
   assert.deepEqual(r.damageUids, ["A"]);
 });
 
-test("B3: Booster ที่ชำรุดไม่ทำงาน และครบ 1 Turn กลับมาใช้ได้ / Booster+ ต้องครบ 3 Turns", () => {
+test("B3: Booster ที่ชำรุดไม่ให้บัพ และครบ 1 Turn กลับมาใช้ได้ / Booster+ ต้องครบ 3 Turns", () => {
   const dmg = damageObstacle([ob("A", "booster", 6, 4)], "A", 1);
   const off = run(up(8, 4), "walk-plus", dmg);
   assert.deepEqual(off.robo, up(6, 4));
-  assert.equal(off.boostSteps, 0);
-  const after1 = tickDamage(dmg);
-  assert.equal(run(up(8, 4), "walk-plus", after1).boostSteps, 1);
+  assert.equal(off.boostGained, 0);
+  assert.equal(run(up(8, 4), "walk-plus", tickDamage(dmg)).boostGained, 1);
   let plus = damageObstacle([ob("P", "booster-plus", 6, 4)], "P", 3);
   plus = tickDamage(tickDamage(plus));
-  assert.equal(run(up(8, 4), "walk-plus", plus).boostSteps, 0);
+  assert.equal(run(up(8, 4), "walk-plus", plus).boostGained, 0);
   plus = tickDamage(plus);
-  assert.equal(run(up(8, 4), "walk-plus", plus).boostSteps, 2);
+  assert.equal(run(up(8, 4), "walk-plus", plus).boostGained, 2);
 });
 
-test("B2: ก้าวเพิ่มพาตกแมพ = ตกแมพ (Crash) กลับ Starting Point คงทิศ Booster ยังชำรุด", () => {
-  const r = run(up(1, 4), "walk", [ob("A", "booster", 0, 4)]);
-  assert.equal(r.crashed, true);
-  assert.deepEqual(r.robo, up(4, 4));
-  assert.deepEqual(r.damageUids, ["A"]);
-});
-
-test("B2: ก้าวเพิ่มเจอ Oil → Oil เพิ่มก้าวต่อ / เจอ Scrap หยุด / เจอ Destroyer พัง", () => {
-  const oil = run(up(8, 4), "walk-plus", [
-    ob("A", "booster", 6, 4),
-    ob("O", "oil", 5, 4),
-  ]);
-  assert.deepEqual(oil.robo, up(3 + 1, 4));
-  assert.equal(oil.boostSteps, 1);
-  assert.equal(oil.extraSteps, 1);
-  assert.deepEqual(oil.damageUids, ["A", "O"]);
-  const scrap = run(up(8, 4), "walk-plus", [
-    ob("A", "booster", 6, 4),
-    ob("S", "scrap", 5, 4),
-  ]);
-  assert.deepEqual(scrap.robo, up(5, 4));
-  assert.equal(scrap.stoppedBy, "scrap");
-  const boom = run(up(8, 4), "walk-plus", [
-    ob("A", "booster", 6, 4),
-    ob("D", "destroyer", 5, 4),
-  ]);
-  assert.equal(boom.destroyed, true);
-  assert.deepEqual(boom.robo, up(4, 4));
-  assert.deepEqual(boom.damageUids, ["A", "D"]);
-});
-
-test("B2: ก้าวเพิ่มเข้า Hole → วาร์ปตามปกติ (ปลายทางเดียว)", () => {
-  const r = run(up(8, 4), "walk-plus", [
-    ob("A", "booster", 6, 4),
-    ob("H1", "hole", 5, 4),
-    ob("H2", "hole", 1, 1),
-  ]);
-  assert.deepEqual(r.robo, up(1, 1));
-  assert.deepEqual(r.damageUids, ["A", "H2"]);
-  assert.equal(r.boostSteps, 1);
-});
-
-test("B2: Booster ต่อกัน — ไปหยุดบน Booster อีกอันก็ทำงานต่อ (ทีละอัน) / Booster+ ตามด้วย Booster", () => {
-  const two = run(up(8, 4), "walk-plus", [
-    ob("A", "booster", 6, 4),
-    ob("B", "booster", 5, 4),
-  ]);
-  assert.deepEqual(two.robo, up(4, 4));
-  assert.equal(two.boostSteps, 2);
-  assert.deepEqual(two.damageUids, ["A", "B"]);
-  const mix = run(up(8, 4), "walk-plus", [
-    ob("A", "booster-plus", 6, 4),
-    ob("B", "booster", 4, 4),
-  ]);
-  assert.deepEqual(mix.robo, up(3, 4));
-  assert.equal(mix.boostSteps, 3);
-  assert.deepEqual(mix.damageUids, ["A", "B"]);
-});
-
-test("B2: ก้าวเพิ่มไปหยุดบน Spring → Spring ถอย 2 ช่อง (Booster ที่ทำงานแล้วชำรุด ไม่ทำงานซ้ำตอนถอยผ่าน)", () => {
-  const r = run(up(8, 4), "walk-plus", [
-    ob("A", "booster", 6, 4),
-    ob("S", "spring", 5, 4),
-  ]);
-  assert.deepEqual(r.robo, up(7, 4));
-  assert.deepEqual(r.bounces, [{ uid: "S", distance: 2 }]);
-  assert.equal(r.boostSteps, 1);
-  assert.deepEqual(r.damageUids, ["A", "S"]);
-});
-
-test("B2: Spring ถอยไปจบบน Booster → Booster เดินเพิ่มไปทิศถอย", () => {
-  const r = run(up(7, 4), "walk-plus", [
+test("Spring ถอยไปจบบน Booster → ได้บัพ (Robo อยู่ที่ช่อง Booster) / Spring ถอยผ่าน Booster กลางทางไม่ได้บัพ", () => {
+  const end = run(up(7, 4), "walk-plus", [
     ob("S", "spring", 5, 4),
     ob("A", "booster", 7, 4),
   ]);
-  assert.deepEqual(r.robo, up(8, 4));
-  assert.deepEqual(r.bounces, [{ uid: "S", distance: 2 }]);
-  assert.equal(r.boostSteps, 1);
-  assert.deepEqual(r.damageUids, ["S", "A"]);
+  assert.deepEqual(end.robo, up(7, 4));
+  assert.deepEqual(end.bounces, [{ uid: "S", distance: 2 }]);
+  assert.equal(end.boostGained, 1);
+  assert.deepEqual(end.damageUids, ["S", "A"]);
+  const pass = run(up(8, 4), "walk-plus", [
+    ob("S", "spring", 6, 4),
+    ob("A", "booster", 7, 4),
+  ]);
+  assert.deepEqual(pass.robo, up(8, 4));
+  assert.equal(pass.boostGained, 0);
+  assert.deepEqual(pass.damageUids, ["S"]);
 });
 
-test("ขั้น Magnet: ก้าวเพิ่มไปจบในระยะ Magnet → Magnet ดึงหลังเดินจบ", () => {
+test("Booster ไม่ทำให้พ้น Crash / ชนิดอื่นก่อนถึง Booster ทำงานตามปกติ (Hole วาร์ปไม่ได้บัพ)", () => {
+  const crash = run(up(1, 4), "walk-plus", [ob("A", "booster", 0, 4)]);
+  assert.equal(crash.crashed, true);
+  assert.equal(crash.boostGained, 0);
+  assert.deepEqual(crash.damageUids, []);
+  const hole = run(up(8, 4), "walk-plus", [
+    ob("H1", "hole", 7, 4),
+    ob("H2", "hole", 1, 1),
+    ob("A", "booster", 6, 4),
+  ]);
+  assert.deepEqual(hole.robo, up(1, 1));
+  assert.equal(hole.boostGained, 0);
+});
+
+test("ขั้น Magnet: ได้บัพแล้วถูก Magnet ดึงไปช่องอื่น บัพยังอยู่", () => {
   const r = run(up(8, 4), "walk-plus", [
     ob("A", "booster", 6, 4),
-    ob("M", "magnet", 4, 3),
+    ob("M", "magnet", 5, 3),
   ]);
-  assert.deepEqual(r.robo, up(4, 3));
+  assert.deepEqual(r.robo, up(5, 3));
+  assert.equal(r.boostGained, 1);
   assert.equal(r.magnetEvents.length, 1);
   assert.deepEqual(r.damageUids.sort(), ["A", "M"]);
 });
 
-test("กระโดด (jump): ก้าวเพิ่มของ Booster ในช่วงหลักก็กระโดด 2 ช่องเหมือนก้าวเพิ่มจาก Oil", () => {
+test("กระโดด (jump): ลงพอดีบน Booster ได้บัพ / ข้ามผ่านไม่ได้", () => {
   const jump = { id: "j", label: "jump", steps: 1, turn: "NONE", jump: true };
-  const r = applyMovementCommand(up(8, 2), jump, 9, [ob("A", "booster", 6, 2)]);
-  assert.deepEqual(r.robo, up(4, 2));
-  assert.equal(r.boostSteps, 1);
-  assert.deepEqual(r.damageUids, ["A"]);
-});
-
-test("กระโดด (jump): หลัง Spring ถอยแล้วไปจบบน Booster ก้าวเพิ่มเดินทีละช่อง (ไม่กระโดด) เพราะการถอยไม่ใช่การกระโดด", () => {
-  const jump = { id: "j", label: "jump", steps: 1, turn: "NONE", jump: true };
-  const r = applyMovementCommand(up(7, 2), jump, 9, [
-    ob("S", "spring", 5, 2),
+  const land = applyMovementCommand(up(8, 2), jump, 9, [
+    ob("A", "booster", 6, 2),
+  ]);
+  assert.deepEqual(land.robo, up(6, 2));
+  assert.equal(land.boostGained, 1);
+  const over = applyMovementCommand(up(8, 2), jump, 9, [
     ob("A", "booster", 7, 2),
   ]);
-  // ถ้าก้าวเพิ่มกระโดด (2 ช่อง) Robo จะตกแมพที่ แถว 9 ต้องเดินทีละช่องไปหยุดที่ แถว 8
-  assert.deepEqual(r.bounces, [{ uid: "S", distance: 2 }]);
-  assert.deepEqual(r.robo, up(8, 2));
-  assert.equal(r.boostSteps, 1);
-  assert.equal(r.crashed, false);
+  assert.deepEqual(over.robo, up(6, 2));
+  assert.equal(over.boostGained, 0);
 });
 
-test("ย้อนรอย (reverse): ก้าวเพิ่มไปทิศที่เคลื่อนที่จริง (ถอยหลัง) ทิศหันคงเดิม", () => {
+test("ย้อนรอย (reverse): ถอยหลังไปหยุดบน Booster ได้บัพ ทิศหันคงเดิม", () => {
   const back = {
     id: "b",
     label: "back",
@@ -239,21 +191,20 @@ test("ย้อนรอย (reverse): ก้าวเพิ่มไปทิ�
     reverse: true,
   };
   const r = applyMovementCommand(up(4, 4), back, 9, [ob("A", "booster", 5, 4)]);
-  assert.deepEqual(r.robo, up(6, 4));
-  assert.equal(r.boostSteps, 1);
+  assert.deepEqual(r.robo, up(5, 4));
+  assert.equal(r.boostGained, 1);
 });
 
-test("Virus ซ่อมได้ใช่ไหม? ซ่อม Booster ที่ชำรุดใต้ Robo → ทำงานเหมือนเพิ่งก้าวลง (เดินเพิ่ม 1 ก้าวทิศเคลื่อนที่)", () => {
-  const field = [ob("A", "booster", 5, 4, 1)];
+test("Virus ซ่อมได้ใช่ไหม? ซ่อม Booster ที่ชำรุดใต้ Robo → ได้บัพเหมือนเพิ่งก้าวลง (Robo ไม่ขยับ)", () => {
   const v = applyObstacleVirus({
     typeId: "repair-yes",
     robo: up(5, 4),
-    obstacles: field,
+    obstacles: [ob("A", "booster", 5, 4, 1)],
     boardSize: 9,
     travel: "UP",
   });
-  assert.deepEqual(v.robo, up(4, 4));
-  assert.equal(v.immediate.engine.boostSteps, 1);
+  assert.deepEqual(v.robo, up(5, 4));
+  assert.equal(v.immediate.engine.boostGained, 1);
   assert.equal(v.changes.length, 1);
   assert.equal(v.obstacles.find((o) => o.uid === "A").damagedTurns, 1);
 });
@@ -263,6 +214,165 @@ test("ไม่แก้อาร์เรย์ obstacles เดิม", () => 
   const before = JSON.stringify(field);
   run(up(8, 4), "walk-plus", field);
   assert.equal(JSON.stringify(field), before);
+});
+
+console.log(
+  "\nส่วนที่ 1.5: บัพตลอดเทิร์น (withBoostBuff / nextBoostBuff / resolvePlay)",
+);
+
+test("withBoostBuff: บวกบัพเข้าก้าวของใบถัดไปทุกชนิด รวมการ์ดหัน (0 ก้าว) และไม่แก้คำสั่งเดิม", () => {
+  const walk = cmd("walk");
+  assert.equal(withBoostBuff(walk, 2).steps, walk.steps + 2);
+  assert.equal(walk.steps, 1);
+  const turn = cmd("turn-left");
+  assert.equal(turn.steps, 0);
+  assert.equal(withBoostBuff(turn, 2).steps, 2);
+  assert.equal(withBoostBuff(turn, 2).turn, turn.turn);
+  assert.equal(withBoostBuff(walk, 0), walk);
+  const jump = { id: "j", label: "jump", steps: 1, turn: "NONE", jump: true };
+  assert.equal(withBoostBuff(jump, 1).jump, true);
+});
+
+test("nextBoostBuff: สะสม / Crash ล้างทั้งหมด (รวมบัพที่เพิ่งได้ในใบเดียวกัน)", () => {
+  assert.equal(nextBoostBuff({ buff: 0, gained: 1, crashes: 0 }), 1);
+  assert.equal(nextBoostBuff({ buff: 1, gained: 2, crashes: 0 }), 3);
+  assert.equal(nextBoostBuff({ buff: 3, gained: 0, crashes: 0 }), 3);
+  assert.equal(nextBoostBuff({ buff: 3, gained: 0, crashes: 1 }), 0);
+  assert.equal(nextBoostBuff({ buff: 0, gained: 2, crashes: 1 }), 0);
+});
+
+test("ทั้งเทิร์น: A หยุดบน Booster → B และ C เดินเพิ่ม 1 / B หยุดบน Booster+ ต่อ → C เดินเพิ่ม 3 / ล้างเมื่อ Crash", () => {
+  let buff = 0;
+  let field = [
+    ob("A", "booster", 4, 3),
+    ob("P", "booster-plus", 4, 6),
+    ob("D", "destroyer", 4, 8),
+  ];
+  let robo = { row: 4, col: 1, facing: "RIGHT" };
+  const play = (command) => {
+    const boosted = withBoostBuff(command, buff);
+    const r = applyMovementCommand(robo, boosted, 9, field);
+    buff = nextBoostBuff({
+      buff,
+      gained: r.boostGained,
+      crashes: r.crashed || r.destroyed ? 1 : 0,
+    });
+    robo = r.robo;
+    field = applyDamageUids(field, r.damageUids);
+    return r;
+  };
+  // A: Walk+ (2 ก้าว) หยุดบน Booster ที่ คอลัมน์ 3 ได้บัพ +1
+  const a = play(cmd("walk-plus"));
+  assert.deepEqual(robo, { row: 4, col: 3, facing: "RIGHT" });
+  assert.equal(a.boostGained, 1);
+  assert.equal(buff, 1);
+  // B: Walk (1 + บัพ 1 = 2 ก้าว) ไป คอลัมน์ 5 บัพยังอยู่
+  const b = play(cmd("walk"));
+  assert.deepEqual(robo, { row: 4, col: 5, facing: "RIGHT" });
+  assert.equal(b.stepsTaken, 2);
+  assert.equal(buff, 1);
+  // C: Walk (1 + 1 = 2 ก้าว) หยุดบน Booster+ ที่ คอลัมน์ 6? ก้าวแรกถึง 6 แล้วเดินต่อ → ผ่านกลางทางไม่ได้บัพ ไป คอลัมน์ 7
+  const c = play(cmd("walk"));
+  assert.deepEqual(robo, { row: 4, col: 7, facing: "RIGHT" });
+  assert.equal(c.boostGained, 0);
+  assert.equal(buff, 1);
+  // D: Turn Right (0 ก้าว + บัพ 1) หันลงแล้วเดินเพิ่ม 1 ก้าว
+  const d = play(cmd("turn-right"));
+  assert.deepEqual(robo, { row: 5, col: 7, facing: "DOWN" });
+  assert.equal(d.stepsTaken, 1);
+  assert.equal(buff, 1);
+  // E: Turn Left กลับไปหันขวา (บัพ 1 เดินเพิ่ม 1 ก้าว) ไป คอลัมน์ 8 แถว 5 ไม่มี Obstacle
+  // ต่อด้วยการ์ดที่ทำให้ Crash (เดินจนตกขอบ) บัพต้องถูกล้าง
+  const far = { id: "far", label: "far", steps: 9, turn: "NONE" };
+  const e = play(far);
+  assert.equal(e.crashed, true);
+  assert.equal(buff, 0);
+});
+
+test("ทั้งเทิร์น: ลำดับบัพ Booster + Booster+ รวมกัน = +3 ใบถัดไปเดิน 1 + 3 = 4 ก้าว", () => {
+  let buff = 0;
+  let field = [ob("A", "booster", 8, 4), ob("P", "booster-plus", 6, 4)];
+  let robo = up(8, 4);
+  // ใบแรก (ยืนบน Booster เดิม = ไม่ได้บัพ) เดิน 2 ก้าวไปหยุดบน Booster+ ได้ +2
+  const r1 = applyMovementCommand(
+    robo,
+    withBoostBuff(cmd("walk-plus"), buff),
+    9,
+    field,
+  );
+  assert.equal(r1.boostGained, 2);
+  buff = nextBoostBuff({ buff, gained: r1.boostGained, crashes: 0 });
+  assert.equal(buff, 2);
+  // ย้ายมายืนบน Booster ใบใหม่แล้วหยุดอีกครั้ง → บัพบวกกัน
+  field = applyDamageUids(field, r1.damageUids).concat(
+    ob("B2", "booster", 5, 4),
+  );
+  const r2 = applyMovementCommand(
+    r1.robo,
+    withBoostBuff(cmd("walk"), buff),
+    9,
+    field,
+  );
+  // Walk (1) + บัพ 2 = 3 ก้าวจาก แถว 6: ไป แถว 5 (Booster B2 ผ่านกลางทาง) แถว 4 แถว 3
+  assert.deepEqual(r2.robo, up(3, 4));
+  assert.equal(r2.boostGained, 0);
+  assert.equal(r2.stepsTaken, 3);
+  buff = nextBoostBuff({ buff, gained: r2.boostGained, crashes: 0 });
+  assert.equal(buff, 2);
+  // ใบที่หยุดบน Booster อีกอันขณะมีบัพอยู่ → รวม
+  const r3 = applyMovementCommand(
+    up(8, 1),
+    withBoostBuff(cmd("walk"), buff),
+    9,
+    [ob("Z", "booster", 5, 1)],
+  );
+  assert.deepEqual(r3.robo, up(5, 1));
+  assert.equal(r3.stepsTaken, 3);
+  buff = nextBoostBuff({ buff, gained: r3.boostGained, crashes: 0 });
+  assert.equal(buff, 3);
+  const r4 = applyMovementCommand(
+    up(8, 6),
+    withBoostBuff(cmd("walk"), buff),
+    9,
+    [],
+  );
+  assert.equal(r4.stepsTaken, 4);
+});
+
+test("resolvePlay: รายงาน boostGained จาก Movement และจาก Virus ซ่อมได้ใช่ไหม? / Movement ที่ถูกยกเลิกไม่ได้บัพ", () => {
+  const field = [ob("A", "booster", 6, 4), ob("B", "booster", 5, 4, 1)];
+  const play = resolvePlay({
+    robo: up(8, 4),
+    obstacles: field,
+    boardSize: 9,
+    withVirus: {
+      movementCancelled: false,
+      command: cmd("walk-plus"),
+      immediate: null,
+    },
+  });
+  assert.equal(play.boostGained, 1);
+  assert.deepEqual(play.robo, up(6, 4));
+  const viaVirus = resolvePlay({
+    robo: up(8, 4),
+    obstacles: [ob("B", "booster", 8, 4, 1)],
+    boardSize: 9,
+    withVirus: {
+      movementCancelled: false,
+      command: cmd("turn-left"),
+      immediate: { uid: "v1", typeId: "repair-yes", ownerIndex: 0 },
+    },
+  });
+  assert.equal(viaVirus.boostGained, 1);
+  assert.deepEqual(viaVirus.robo, { row: 8, col: 4, facing: "LEFT" });
+  const cancelled = resolvePlay({
+    robo: up(8, 4),
+    obstacles: field,
+    boardSize: 9,
+    withVirus: { movementCancelled: true, command: null, immediate: null },
+  });
+  assert.equal(cancelled.boostGained, 0);
+  assert.deepEqual(cancelled.robo, up(8, 4));
 });
 
 console.log(
@@ -282,7 +392,13 @@ function makeRng(seed) {
 
 const DIRS = { UP: [-1, 0], RIGHT: [0, 1], DOWN: [1, 0], LEFT: [0, -1] };
 const ORDER = ["UP", "RIGHT", "DOWN", "LEFT"];
-const BOOST_STEPS = { booster: 1, "booster-plus": 2 };
+const BUFF = { booster: 1, "booster-plus": 2 };
+const CARD_EVENT = {
+  shuffler: "shuffle",
+  "blue-screen": "blue-screen",
+  support: "support",
+  reset: "reset",
+};
 
 // จำลองการเดินทีละก้าวด้วยโค้ดที่เขียนใหม่ทั้งหมด (ไม่เรียกฟังก์ชันของเกม) ไม่รวม Magnet / กระโดด / ย้อนรอย
 function referenceSimulate(robo, command, size, obstacles) {
@@ -295,7 +411,9 @@ function referenceSimulate(robo, command, size, obstacles) {
     primary: 0,
     retreat: 0,
     extra: 0,
-    boost: 0,
+    gained: 0,
+    events: [],
+    reset: false,
     destroyed: false,
     returned: false,
     stoppedBy: null,
@@ -320,9 +438,9 @@ function referenceSimulate(robo, command, size, obstacles) {
     c = mid;
   };
 
-  // kind: "primary" | "retreat" | "boost" (ก้าวของ Booster ไม่นับรวมใน primary / retreat)
+  // isPrimary = ก้าวของการ์ดเอง (นับ primary) / ไม่ใช่ = ก้าวถอยของ Spring (นับ retreat)
   // คืน { over: true } เมื่อเกิดผลที่จบทั้งคำสั่ง ไม่เช่นนั้นคืนจำนวนก้าวที่เดินได้ในช่วงนี้
-  function walk(dr, dc, count, kind) {
+  function walk(dr, dc, count, isPrimary) {
     let left = count;
     let taken = 0;
     while (left > 0) {
@@ -343,8 +461,8 @@ function referenceSimulate(robo, command, size, obstacles) {
       r = nr;
       c = nc;
       taken += 1;
-      if (kind === "primary") out.primary += 1;
-      else if (kind === "retreat") out.retreat += 1;
+      if (isPrimary) out.primary += 1;
+      else out.retreat += 1;
       if (!o || dead.has(o.uid)) continue;
       if (o.typeId === "oil") {
         kill(o);
@@ -393,7 +511,7 @@ function referenceSimulate(robo, command, size, obstacles) {
 
   let [dr, dc] = DIRS[facing];
   let chain = 0;
-  let res = walk(dr, dc, Math.max(0, Math.floor(command.steps)), "primary");
+  let res = walk(dr, dc, Math.max(0, Math.floor(command.steps)), true);
   while (!res.over && res.taken > 0) {
     const o = at(r, c);
     if (!o || dead.has(o.uid)) break;
@@ -406,15 +524,23 @@ function referenceSimulate(robo, command, size, obstacles) {
       dr = -dr;
       dc = -dc;
       chain += 1;
-      res = walk(dr, dc, distance, "retreat");
+      res = walk(dr, dc, distance, false);
       continue;
     }
-    if (BOOST_STEPS[o.typeId]) {
+    if (BUFF[o.typeId]) {
+      // หยุดบน Booster: ได้บัพ Robo ไม่ขยับ Booster ชำรุด จบการเดิน
       kill(o);
-      out.triggers.push([o.uid, "extend"]);
-      out.boost += BOOST_STEPS[o.typeId];
-      res = walk(dr, dc, BOOST_STEPS[o.typeId], "boost");
-      continue;
+      out.triggers.push([o.uid, "buff"]);
+      out.gained += BUFF[o.typeId];
+    } else if (CARD_EVENT[o.typeId]) {
+      // ชนิดที่ผูกการ์ด: หยุดบนช่อง → รายงานเหตุการณ์ ชำรุด จบการเดิน (Reset พา Robo กลับ Starting Point คงทิศ)
+      kill(o);
+      out.triggers.push([o.uid, "card-event"]);
+      out.events.push([o.uid, CARD_EVENT[o.typeId]]);
+      if (o.typeId === "reset") {
+        toStart();
+        out.reset = true;
+      }
     }
     break;
   }
@@ -426,7 +552,9 @@ function referenceSimulate(robo, command, size, obstacles) {
     stepsTaken: out.primary,
     retreatSteps: out.retreat,
     extraSteps: out.extra,
-    boostSteps: out.boost,
+    boostGained: out.gained,
+    cardEvents: out.events,
+    resetToStart: out.reset,
     destroyed: out.destroyed,
     returnedToStart: out.returned,
     stoppedBy: out.stoppedBy,
@@ -446,7 +574,9 @@ function summarize(r) {
     stepsTaken: r.stepsTaken,
     retreatSteps: r.retreatSteps,
     extraSteps: r.extraSteps,
-    boostSteps: r.boostSteps,
+    boostGained: r.boostGained,
+    cardEvents: r.cardEvents.map((e) => [e.uid, e.event]),
+    resetToStart: r.resetToStart,
     destroyed: r.destroyed,
     returnedToStart: r.returnedToStart,
     stoppedBy: r.stoppedBy,
@@ -460,10 +590,12 @@ function summarize(r) {
   };
 }
 
-test("เทียบกับผู้ตรวจอิสระ 40,000 กรณี (Booster หนาแน่น ผสมทุกชนิด ยกเว้น Magnet)", () => {
-  const rng = makeRng(271828);
+// สร้างกระดานสุ่มที่มี Booster/Spring หนาแน่นรอบ Robo (ไม่มี Magnet)
+function randomField(rng, size, robo) {
   const pick = (list) => list[Math.floor(rng() * list.length)];
-  const typeIds = OBSTACLE_TYPES.map((t) => t.id);
+  const typeIds = OBSTACLE_TYPES.map((t) => t.id).filter(
+    (id) => id !== "magnet",
+  );
   const weighted = [
     "booster",
     "booster",
@@ -483,75 +615,82 @@ test("เทียบกับผู้ตรวจอิสระ 40,000 กร
     "hole",
     "hole",
     "hole",
-    ...typeIds.filter((id) => id !== "magnet"),
+    ...typeIds,
   ];
-  const seen = {
-    booster: 0,
-    plus: 0,
-    chain2: 0,
-    boostOil: 0,
-    boostCrash: 0,
-    boostEnd: 0,
-    boostSpring: 0,
-    springBoost: 0,
-    blockedLand: 0,
-  };
-
-  for (let i = 0; i < 40000; i += 1) {
-    const size = pick([9, 11, 13]);
-    const robo =
-      rng() < 0.3
-        ? createRobo(size, pick(ORDER))
-        : {
-            row: Math.floor(rng() * size),
-            col: Math.floor(rng() * size),
-            facing: pick(ORDER),
-          };
-    let placed = [];
-    const count = 2 + Math.floor(rng() * 9);
-    for (let k = 0; k < count; k += 1) {
-      const near = rng() < 0.8;
-      const offset = () => Math.floor(rng() * 9) - 4;
-      const row = near
-        ? Math.min(size - 1, Math.max(0, robo.row + offset()))
-        : Math.floor(rng() * size);
-      const col = near
-        ? Math.min(size - 1, Math.max(0, robo.col + offset()))
-        : Math.floor(rng() * size);
+  let placed = [];
+  const count = 2 + Math.floor(rng() * 9);
+  for (let k = 0; k < count; k += 1) {
+    const near = rng() < 0.8;
+    const offset = () => Math.floor(rng() * 9) - 4;
+    const row = near
+      ? Math.min(size - 1, Math.max(0, robo.row + offset()))
+      : Math.floor(rng() * size);
+    const col = near
+      ? Math.min(size - 1, Math.max(0, robo.col + offset()))
+      : Math.floor(rng() * size);
+    const result = placeObstacle(
+      placed,
+      { uid: `u${k}`, typeId: pick(weighted) },
+      row,
+      col,
+      size,
+      0,
+    );
+    if (result.ok) {
+      placed = result.placed;
+      if (rng() < 0.2)
+        placed = damageObstacle(placed, `u${k}`, 1 + Math.floor(rng() * 3));
+    }
+  }
+  if (rng() < 0.45) {
+    const [dr, dc] = DIRS[pick(ORDER)];
+    for (let n = 0; n < 3; n += 1) {
+      const dist = 1 + Math.floor(rng() * 4);
       const result = placeObstacle(
         placed,
-        { uid: `u${k}`, typeId: pick(weighted) },
-        row,
-        col,
+        {
+          uid: `line${n}`,
+          typeId: pick(["booster", "booster-plus", "spring"]),
+        },
+        robo.row + dr * dist,
+        robo.col + dc * dist,
         size,
         0,
       );
-      if (result.ok) {
-        placed = result.placed;
-        if (rng() < 0.2)
-          placed = damageObstacle(placed, `u${k}`, 1 + Math.floor(rng() * 3));
-      }
+      if (result.ok) placed = result.placed;
     }
-    // บางกรณีวาง Booster เรียงเป็นแถวจาก Robo (ห่าง 1–4 ช่อง) เพื่อให้เกิดทอด Booster/Spring บ่อย
-    if (rng() < 0.45) {
-      const [dr, dc] = DIRS[pick(ORDER)];
-      for (let n = 0; n < 3; n += 1) {
-        const dist = 1 + Math.floor(rng() * 4);
-        const result = placeObstacle(
-          placed,
-          {
-            uid: `line${n}`,
-            typeId: pick(["booster", "booster-plus", "spring"]),
-          },
-          robo.row + dr * dist,
-          robo.col + dc * dist,
-          size,
-          0,
-        );
-        if (result.ok) placed = result.placed;
-      }
-    }
+  }
+  return placed;
+}
 
+function randomRobo(rng, size) {
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  return rng() < 0.3
+    ? createRobo(size, pick(ORDER))
+    : {
+        row: Math.floor(rng() * size),
+        col: Math.floor(rng() * size),
+        facing: pick(ORDER),
+      };
+}
+
+test("เทียบกับผู้ตรวจอิสระ 40,000 กรณี (Booster หนาแน่น ผสมทุกชนิด ยกเว้น Magnet)", () => {
+  const rng = makeRng(271828);
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  const seen = {
+    booster: 0,
+    plus: 0,
+    springEnd: 0,
+    blockedLand: 0,
+    passOver: 0,
+    damagedSkip: 0,
+    cardEvent: 0,
+    resetMoved: 0,
+  };
+  for (let i = 0; i < 40000; i += 1) {
+    const size = pick([9, 11, 13]);
+    const robo = randomRobo(rng, size);
+    const placed = randomField(rng, size, robo);
     const command = pick(MOVEMENT_COMMANDS);
     const before = JSON.stringify(placed);
     const actual = applyMovementCommand(robo, command, size, placed);
@@ -566,46 +705,119 @@ test("เทียบกับผู้ตรวจอิสระ 40,000 กร
       expected,
       `กรณีที่ ${i}: ${JSON.stringify({ robo, command: command.id, size, placed })}`,
     );
-
     const boosts = actual.triggers.filter(
       (t) => t.typeId === "booster" || t.typeId === "booster-plus",
     );
+    if (actual.cardEvents.length >= 1) seen.cardEvent += 1;
+    if (actual.resetToStart) seen.resetMoved += 1;
     if (boosts.length >= 1) seen.booster += 1;
     if (boosts.some((t) => t.typeId === "booster-plus")) seen.plus += 1;
-    if (boosts.length >= 2) seen.chain2 += 1;
-    if (boosts.length >= 1 && actual.extraSteps >= 1) seen.boostOil += 1;
-    if (boosts.length >= 1 && actual.crashed) seen.boostCrash += 1;
+    if (boosts.length >= 1 && actual.bounces.length >= 1) seen.springEnd += 1;
     if (boosts.length >= 1 && actual.blocked) seen.blockedLand += 1;
-    if (
-      boosts.length >= 1 &&
-      (actual.destroyed ||
-        actual.stoppedBy ||
-        actual.warp ||
-        actual.pendingWarp ||
-        actual.returnedToStart)
-    )
-      seen.boostEnd += 1;
-    const order = actual.triggers.map((t) => t.typeId);
-    const firstBoost = order.findIndex(
-      (t) => t === "booster" || t === "booster-plus",
+    const cells = placed.filter(
+      (o) => BUFF[o.typeId] && o.damagedTurns === 0 && boosts.length === 0,
     );
-    if (firstBoost >= 0 && order.slice(firstBoost + 1).includes("spring"))
-      seen.boostSpring += 1;
-    const firstSpring = order.indexOf("spring");
+    if (cells.length > 0 && actual.stepsTaken >= 1) seen.passOver += 1;
     if (
-      firstSpring >= 0 &&
-      order
-        .slice(firstSpring + 1)
-        .some((t) => t === "booster" || t === "booster-plus")
+      placed.some((o) => BUFF[o.typeId] && o.damagedTurns > 0) &&
+      actual.stepsTaken >= 1
     )
-      seen.springBoost += 1;
+      seen.damagedSkip += 1;
   }
-
   for (const key of Object.keys(seen)) {
-    assert.ok(seen[key] > 20, `เหตุการณ์ ${key} เกิดน้อยเกินไป (${seen[key]})`);
+    const minimum = key === "blockedLand" ? 5 : 20; // ติด Wall พอดีหลังหยุดบน Booster เกิดยากตามธรรมชาติ
+    assert.ok(
+      seen[key] >= minimum,
+      `เหตุการณ์ ${key} เกิดน้อยเกินไป (${seen[key]})`,
+    );
   }
   console.log(
-    `    ครอบคลุม: Booster ทำงาน ${seen.booster} (Booster+ ${seen.plus}) | ต่อกัน 2 อัน ${seen.chain2} | ก้าวเพิ่มเจอ Oil ${seen.boostOil} | ก้าวเพิ่มตกแมพ ${seen.boostCrash} | ก้าวเพิ่มจบด้วยชนิดอื่น ${seen.boostEnd} | Booster แล้ว Spring ${seen.boostSpring} | Spring แล้ว Booster ${seen.springBoost} | ติด Wall ${seen.blockedLand}`,
+    `    ครอบคลุม: ได้บัพ ${seen.booster} (Booster+ ${seen.plus}) | Spring แล้วได้บัพหรือบัพแล้วมี Spring ในคำสั่ง ${seen.springEnd} | ติด Wall ${seen.blockedLand} | มี Booster ที่ไม่ถูกหยุดบน ${seen.passOver} | มี Booster ชำรุดอยู่ ${seen.damagedSkip} | เหตุการณ์การ์ด ${seen.cardEvent} (Reset พากลับ Starting Point ${seen.resetMoved})`,
+  );
+});
+
+test("ทั้งเทิร์น 8,000 เทิร์น (2–5 ใบต่อเนื่อง): บัพสะสม บวกทุกใบ รวมการ์ดหัน ล้างเมื่อ Crash เทียบผู้ตรวจอิสระ", () => {
+  const rng = makeRng(314159);
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  const seen = {
+    gained: 0,
+    boostedPlay: 0,
+    stacked: 0,
+    turnCardWalks: 0,
+    crashClears: 0,
+    plays: 0,
+  };
+  for (let t = 0; t < 8000; t += 1) {
+    const size = pick([9, 11]);
+    let gameRobo = randomRobo(rng, size);
+    let refRobo = gameRobo;
+    const start = randomField(rng, size, gameRobo);
+    let gameObs = start;
+    let refObs = start.map((o) => ({ ...o }));
+    let buff = 0;
+    let refBuff = 0;
+    const plays = 2 + Math.floor(rng() * 4);
+    for (let p = 0; p < plays; p += 1) {
+      const command = pick(MOVEMENT_COMMANDS);
+      const actual = applyMovementCommand(
+        gameRobo,
+        withBoostBuff(command, buff),
+        size,
+        gameObs,
+      );
+      const expected = referenceSimulate(
+        refRobo,
+        { ...command, steps: command.steps + refBuff },
+        size,
+        refObs,
+      );
+      assert.deepEqual(
+        summarize(actual),
+        expected,
+        `เทิร์นที่ ${t} ใบที่ ${p} (บัพก่อนเล่น ${buff}): ${JSON.stringify({ gameRobo, command: command.id, size, gameObs })}`,
+      );
+      const crashes = actual.crashed || actual.destroyed ? 1 : 0;
+      const refCrash = expected.crashed || expected.destroyed;
+      if (buff > 0) seen.boostedPlay += 1;
+      if (buff > 0 && command.steps === 0 && actual.stepsTaken > 0)
+        seen.turnCardWalks += 1;
+      if (buff > 0 && refCrash) seen.crashClears += 1;
+      if (actual.boostGained > 0) seen.gained += 1;
+      buff = nextBoostBuff({ buff, gained: actual.boostGained, crashes });
+      refBuff = refCrash ? 0 : refBuff + expected.boostGained;
+      if (buff >= 3) seen.stacked += 1;
+      seen.plays += 1;
+      assert.equal(
+        buff,
+        refBuff,
+        `บัพหลังเล่นไม่ตรง เทิร์นที่ ${t} ใบที่ ${p}`,
+      );
+      gameRobo = actual.robo;
+      gameObs = applyDamageUids(gameObs, actual.damageUids);
+      refRobo = expected.robo;
+      refObs = refObs.map((o) =>
+        expected.damageUids.includes(o.uid)
+          ? { ...o, damagedTurns: Math.max(o.damagedTurns, 1) }
+          : o,
+      );
+      if (actual.pendingWarp) break; // การเลือก Hole ทดสอบที่อื่น
+    }
+  }
+  for (const key of [
+    "gained",
+    "boostedPlay",
+    "stacked",
+    "turnCardWalks",
+    "crashClears",
+  ]) {
+    const minimum = key === "stacked" ? 10 : 20; // บัพสะสมถึง 3 ขึ้นไปต้องหยุดบน Booster หลายอันในเทิร์นเดียว เกิดยาก
+    assert.ok(
+      seen[key] >= minimum,
+      `เหตุการณ์ ${key} เกิดน้อยเกินไป (${seen[key]})`,
+    );
+  }
+  console.log(
+    `    ครอบคลุม: ใบที่เล่น ${seen.plays} | ได้บัพ ${seen.gained} | เล่นใบที่มีบัพอยู่ ${seen.boostedPlay} | บัพสะสมถึง 3 ขึ้นไป ${seen.stacked} | การ์ดหันที่เดินเพราะบัพ ${seen.turnCardWalks} | Crash ล้างบัพ ${seen.crashClears}`,
   );
 });
 

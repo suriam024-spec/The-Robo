@@ -15,6 +15,8 @@
 //                                                      แล้วให้ damageUid ชำรุด (distance = 0 คือแค่ชำรุด ไม่ขยับ)
 //   { kind: "extend", extraSteps, damageUid }          (onEnter, The Oil) ไม่หยุด: เพิ่มจำนวนก้าวของคำสั่งนี้ extraSteps ก้าว และให้ damageUid ชำรุด
 //   { kind: "buff", boostSteps, damageUid }            (onLand, The Booster) Robo ไม่ขยับ: ได้บัพ boostSteps ก้าว (รายงานใน boostGained) และให้ damageUid ชำรุด
+//   { kind: "card-event", event, damageUid }          (onLand, Shuffler/Blue Screen/Support/Reset) Robo ไม่ขยับ (ยกเว้น Reset พากลับ Starting Point คงทิศ)
+//                                                      รายงานเหตุการณ์ใน cardEvents แล้วให้ damageUid ชำรุด ผู้เรียกนำเหตุการณ์ไปใช้กับการ์ด (game/turn/cardEffects.js)
 //   { kind: "stop", damageUid }                        หยุดบนช่องนั้น (ก้าวที่เหลือยกเลิก) และให้ damageUid ชำรุด
 //   { kind: "destroy", damageUid }                     Robo พังทันที: หยุด กลับ Starting Point คงทิศ และให้ damageUid ชำรุด
 //                                                      (ผู้เรียกนับ Crash +1 เมื่อผลมี destroyed = true)
@@ -27,6 +29,12 @@
 import { wallBehavior } from "./wall.js";
 import { destroyerBehavior } from "./destroyer.js";
 import { boosterBehavior, boosterPlusBehavior } from "./booster.js";
+import {
+  blueScreenBehavior,
+  resetBehavior,
+  shufflerBehavior,
+  supportBehavior,
+} from "./cardObstacles.js";
 import { holeBehavior } from "./hole.js";
 import { magnetBehavior } from "./magnet.js";
 import { oilBehavior } from "./oil.js";
@@ -36,6 +44,10 @@ import { springBehavior } from "./spring.js";
 const BEHAVIORS = {
   destroyer: destroyerBehavior,
   booster: boosterBehavior,
+  shuffler: shufflerBehavior,
+  "blue-screen": blueScreenBehavior,
+  support: supportBehavior,
+  reset: resetBehavior,
   "booster-plus": boosterPlusBehavior,
   wall: wallBehavior,
   hole: holeBehavior,
