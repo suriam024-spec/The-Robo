@@ -35,6 +35,7 @@ export function describeCell(row, col) {
 // สรุปผลการเคลื่อนที่ครั้งล่าสุดเป็นข้อความ
 // ถ้ามี Oil ทำงานระหว่างทาง (extraSteps > 0) จะต่อท้ายว่าเดินเพิ่มกี่ช่อง และ Oil ชำรุดกี่อัน
 // ถ้ามี Spring ทำงาน (bounces) จะต่อท้ายว่า Spring กี่อัน ถอย/ดีด Robo รวมกี่ช่อง และ Spring ชำรุดกี่อัน
+// M4.4c: ถ้า Crash (lastMove.roundForcedEnd) จะต่อท้ายว่ารอบนี้จบทันที ผู้เล่นที่เหลือข้ามตา
 // M4.4b: ถ้า Robo หยุดบน Shuffler / Blue Screen / Support / Reset (lastMove.cardReport) จะต่อท้ายสั้น ๆ ว่าเกิดอะไรกับมือทุกคน (บอกแค่จำนวน ไม่บอกชื่อการ์ด)
 // M4.4a: บัพ Booster — ถ้าใบนี้ใช้บัพที่ติดอยู่ (boostApplied) / หยุดบน Booster ได้บัพ (boosters, boostGained) / Crash ล้างบัพ (boostCleared)
 //   จะต่อท้ายพร้อมบัพที่ติดอยู่ตอนนี้ (boostTotal) บัพไม่ทำให้เดินทันที แต่บวกเข้า Movement ใบถัดไปจนจบเทิร์น
@@ -65,6 +66,7 @@ export function describeLastMove(lastMove) {
     describeObstacleVirus(lastMove) +
     describeBoostTotal(lastMove) +
     describeCardReport(lastMove) +
+    describeForcedEnd(lastMove) +
     describeAttachedCancelled(lastMove)
   );
 }
@@ -84,6 +86,11 @@ function describeBoost(lastMove) {
   const gained = boostPart(lastMove);
   if (gained) parts.push(gained);
   return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
+}
+
+// Crash บังคับจบรอบ (M4.4c)
+function describeForcedEnd(lastMove) {
+  return lastMove.roundForcedEnd ? " · Crash! รอบนี้จบทันที ผู้เล่นที่เหลือข้ามตา (กด จบรอบ เพื่อไปรอบถัดไป)" : "";
 }
 
 // ผลของ Obstacle ที่ผูกการ์ด (M4.4b) ตามลำดับที่เกิด — บอกแค่จำนวน ไม่บอกว่าการ์ดใบไหน (มือยังเป็นความลับ)

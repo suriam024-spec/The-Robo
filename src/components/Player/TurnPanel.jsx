@@ -3,6 +3,7 @@
 // M4.2: Hand แสดง Virus Cards จริง (ชื่อ / WITH-HACK / ข้อความย่อ) + ปุ่มสลับใต้กอง ตาละ 1 ครั้ง
 // M4.3 กลุ่ม 1-2: Virus ที่ทำงานแล้ว (ขาหัก / ขาหัก+ / ย้อนรอย / กระโดด / โคตรไวรัส / โคตรไวรัส+ / แอนตี้ไวรัส / แอนตี้ไวรัส+)
 //   กดแนบกับ Movement ของตาได้ 1 ใบ + กล่อง "VIRUS ที่รอผล" (ทุกคนเห็น) แสดง Virus ที่จะไปติดกับ Movement ใบถัดไป และโล่กัน Virus
+// M4.4c: ถ้ามี Crash ในรอบนี้ (roundForcedEnd) แสดงข้อความ และปุ่มจบตาเปลี่ยนเป็น "จบรอบ" (ข้ามผู้เล่นที่เหลือ)
 // M4.4a: แสดงบัพ Booster ที่ติดอยู่ (boostBuff) ใต้กล่อง "VIRUS ที่รอผล" — บวกเข้า Movement ทุกใบจนจบเทิร์นหรือ Crash
 // M4.3 กลุ่ม 3 (ชุด B): Virus ซ่อม/ทำให้ชำรุด Obstacle แนบได้เช่นกัน ผลเกิดทันทีหลัง Movement ของตานี้ (ข้อความเตือนใต้การ์ด) + บอกเมื่อผลรอเลือกปลายทาง Hole
 import { CRASH_LIMIT } from '../../data/constants.js'
@@ -42,6 +43,7 @@ function TurnPanel({
   virusSwapped,
   virusPlay,
   boostBuff = 0,
+  roundForcedEnd = false,
   attachedVirusUid,
   cardLog,
   onStartTurn,
@@ -165,6 +167,11 @@ function TurnPanel({
               </ul>
             )}
           </div>
+          {roundForcedEnd && (
+            <p className="private-note">
+              Crash! รอบนี้จบทันที ผู้เล่นที่เหลือข้ามตา กด จบรอบ เพื่อปิดรอบและเริ่มรอบใหม่ที่ผู้เล่นคนแรก (Virus ที่รอผลอยู่จะถูกล้าง)
+            </p>
+          )}
           {boostBuff > 0 && (
             <p className="private-note">
               บัพ Booster ที่ติดอยู่ +{boostBuff} ก้าว · บวกเข้า Movement ทุกใบที่เล่นต่อจากนี้ (รวมการ์ดหัน) จนจบเทิร์น หรือจน Robo Crash
@@ -323,7 +330,11 @@ function TurnPanel({
             disabled={isChoosingWarp}
             onClick={onEndTurn}
           >
-            {isChoosingWarp ? 'เลือกปลายทาง Hole ก่อนจบตา' : 'จบตา · ส่งต่อผู้เล่นถัดไป'}
+            {isChoosingWarp
+              ? 'เลือกปลายทาง Hole ก่อนจบตา'
+              : roundForcedEnd
+                ? 'จบรอบ · ข้ามผู้เล่นที่เหลือ'
+                : 'จบตา · ส่งต่อผู้เล่นถัดไป'}
           </button>
         </div>
       )}

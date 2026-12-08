@@ -37,7 +37,6 @@ import {
   canPlaceObstacle,
   dealObstacles,
   placeObstacle,
-  tickDamage,
 } from './game/obstacles/obstacles.js'
 import {
   DEFAULT_MOVEMENT_COUNTS,
@@ -56,8 +55,8 @@ import {
   validateVirusCounts,
 } from './game/cards/virusCards.js'
 import { createCardState, playCard, refillHand, swapUnderDeck, topUpHand } from './game/cards/deck.js'
-import { createVirusState, endTurnRound, isAttachableVirus, playWithVirus } from './game/viruses/virusPlay.js'
-import { createDefaultSetupPlayers, getNextIndex, getTurnOrder } from './game/players.js'
+import { createVirusState, isAttachableVirus, playWithVirus } from './game/viruses/virusPlay.js'
+import { createDefaultSetupPlayers, getTurnOrder } from './game/players.js'
 import {
   applyDamageUids,
   nextBoostBuff,
@@ -66,6 +65,7 @@ import {
   withBoostBuff,
 } from './game/turn/playResolution.js'
 import { applyCardEvents } from './game/turn/cardEffects.js'
+import { crashEndsRound, decideNextTurn, finishRound } from './game/turn/roundEnd.js'
 import { getDirectionInfo } from './utils/describe.js'
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
@@ -214,6 +214,7 @@ function App() {
   const [pendingWarp, setPendingWarp] = useState(null) // รอผู้เล่นเลือกปลายทางของ The Hole (M3.3) — ถ้าเกิดจากผลของ Virus จะมี source: 'virus'
   const [deferredVirus, setDeferredVirus] = useState(null) // ผล Virus กลุ่ม 3 ที่รอผู้เล่นเลือกปลายทาง Hole ของ Movement ก่อน (M4.3)
   const [boostBuff, setBoostBuff] = useState(0) // บัพ Booster ที่ติดอยู่ (ก้าวที่บวกเข้า Movement ทุกใบจนจบเทิร์นหรือ Crash) (M4.4a)
+  const [roundForcedEnd, setRoundForcedEnd] = useState(false) // มี Crash ในรอบนี้ → จบรอบทันทีเมื่อกดจบตา ข้ามผู้เล่นที่เหลือ (M4.4c)
 
   // Movement Cards (M4.1): จำนวนต่อชนิดที่ตั้งจากหน้า Setup, สถานะกอง/มือ, เล่นการ์ดตานี้แล้วหรือยัง, ข้อความเหตุการณ์ล่าสุด
   const [movementCounts, setMovementCounts] = useState(loadMovementCounts)
@@ -314,6 +315,7 @@ function App() {
     setPendingWarp(null)
     setDeferredVirus(null)
     setBoostBuff(0)
+    setRoundForcedEnd(false)
   }
 
   function resetCards() {
@@ -384,6 +386,8 @@ function App() {
     // บัพ Booster: หยุดบน Booster (จาก Movement หรือ Virus ที่ทำงานทันที) ได้บัพเพิ่ม / Crash ล้างบัพทั้งหมด
     const nextBuff = nextBoostBuff({ buff: boostBuff, gained: result.boostGained, crashes: result.crashes })
     setBoostBuff(nextBuff)
+    // Crash ทุกแบบ (ตกแมพ / Destroyer / Crash จาก Virus) บังคับจบรอบ เมื่อผู้เล่นกดจบตา (M4.4c)
+    if (crashEndsRound(result.crashes)) setRoundForcedEnd(true)
     // เหตุการณ์การ์ดจาก Shuffler / Blue Screen / Support / Reset (M4.4b): ใช้กับมือและกองการ์ดของทุกคนต่อจากการเล่นใบนี้
     const cardEffects = applyCardEvents({
       events: result.cardEvents,
@@ -396,6 +400,7 @@ function App() {
     setLastMove({
       ...buildMovementFields(command.label, result.movement, robo.facing),
       cardReport: cardEffects.report,
+      roundForcedEnd: crashEndsRound(result.crashes),
       boostApplied: result.movement.cancelled ? 0 : boostBuff,
       boostTotal: nextBuff,
       boostCleared: result.crashes > 0 && boostBuff + result.boostGained > 0,
@@ -475,6 +480,7 @@ function App() {
       if (ran.crashes > 0) setCrashCount(crashCount + ran.crashes)
       const nextBuff = nextBoostBuff({ buff: boostBuff, gained: ran.boostGained, crashes: ran.crashes })
       setBoostBuff(nextBuff)
+      if (crashEndsRound(ran.crashes)) setRoundForcedEnd(true)
       // เหตุการณ์การ์ดของ Virus ที่ทำงานหลังเลือกปลายทาง Hole (M4.4b)
       const cardEffects = applyCardEvents({ events: ran.cardEvents, cardState, virusState })
       setCardState(cardEffects.cardState)
@@ -490,6 +496,7 @@ function App() {
         boostTotal: nextBuff,
         boostCleared: ran.crashes > 0 && boostBuff + ran.boostGained > 0,
         cardReport: cardEffects.report,
+        roundForcedEnd: lastMove.roundForcedEnd || crashEndsRound(ran.crashes),
         virusResult: summarizeVirus(ran.virus, players[deferredVirus.ownerIndex]?.name ?? '?'),
       })
       return
@@ -630,6 +637,7 @@ function App() {
     setPendingWarp(null)
     setDeferredVirus(null)
     setBoostBuff(0)
+    setRoundForcedEnd(false)
     resetObstacles()
     setPlacedObstacles(buildScenarioObstacles(scenario))
     setCardState(buildScenarioCardState(scenario, readyPlayers.length))
@@ -721,21 +729,33 @@ function App() {
         )
       }
     }
+    // M4.4c: Crash ทุกแบบบังคับจบรอบ — ข้ามผู้เล่นที่เหลือ แล้วทำขั้นปิดรอบเหมือนปกติ รอบใหม่เริ่มที่ผู้เล่นคนแรก
+    const decision = decideNextTurn({
+      currentIndex,
+      playerCount: players.length,
+      step: turnDirectionInfo.step,
+      firstPlayerIndex,
+      forced: roundForcedEnd,
+    })
+    if (decision.skipped.length > 0) {
+      events.push(`Crash! รอบนี้จบทันที ข้ามผู้เล่น: ${decision.skipped.map((index) => players[index].name).join(', ')}`)
+    }
     if (events.length > 0) setCardLog(events.join(' / '))
     setCardPlayed(false)
     setVirusSwapped(false)
     setAttachedVirusUid(null) // ถ้าแนบไว้แล้วไม่ได้เล่น Movement Virus ใบนั้นยังอยู่ในมือ ไม่ถูกใช้
 
-    const step = turnDirectionInfo.step
-    const nextIndex = getNextIndex(currentIndex, players.length, step)
+    const nextIndex = decision.nextIndex
 
-    // ตัวแทนชั่วคราวของ "จบรอบเกม" (M3): ผู้เล่นคนสุดท้ายของรอบกดจบตา → ลดตัวนับชำรุดลง 1 และแอนตี้ไวรัส+ หมดอายุ
-    // จะย้ายไปผูกกับระบบรอบจริงใน M5
-    if (nextIndex === firstPlayerIndex) {
-      setPlacedObstacles(tickDamage(placedObstacles))
-      setBoostBuff(0) // บัพ Booster หมดอายุตอนจบ Turn (ผู้เล่นคนสุดท้ายหยุดบน Booster ก็ไม่ข้ามไปรอบถัดไป)
-      setVirusPlay(endTurnRound(virusPlay)) // แอนตี้ไวรัส+ หมดอายุตอนจบ Turn (โล่แอนตี้ไวรัสใบถัดไปและคิวยังอยู่)
+    // ตัวแทนชั่วคราวของ "จบรอบเกม" (M3): ผู้เล่นคนสุดท้ายของรอบกดจบตา (หรือมี Crash ในรอบนี้) → ลดตัวนับชำรุดลง 1,
+    // บัพ Booster หมดอายุ, แอนตี้ไวรัส+ หมดอายุ (ถ้าจบเพราะ Crash คิว Virus ที่รอผลถูกล้างด้วย) จะย้ายไปผูกกับระบบรอบจริงใน M5
+    if (decision.roundEnds) {
+      const closed = finishRound({ obstacles: placedObstacles, virusPlay, forced: roundForcedEnd })
+      setPlacedObstacles(closed.obstacles)
+      setBoostBuff(closed.boostBuff)
+      setVirusPlay(closed.virusPlay)
     }
+    setRoundForcedEnd(false)
 
     setTurnActive(false)
     hidePrivateInfo()
@@ -908,6 +928,7 @@ function App() {
               virusSwapped={virusSwapped}
               virusPlay={virusPlay}
               boostBuff={boostBuff}
+              roundForcedEnd={roundForcedEnd}
               attachedVirusUid={attachedVirusUid}
               cardLog={cardLog}
               onStartTurn={handleStartTurn}
