@@ -15,6 +15,32 @@ function getCellType(row, col, boardSize) {
 
 /* ---------- Board (M1 — ไม่เปลี่ยนพฤติกรรม) ---------- */
 
+// ตัวหนังสือ/เครื่องหมายในช่องกระดาน วาดด้วย SVG เพื่อให้ย่อตามช่องเสมอ
+// แม้เบราว์เซอร์ตั้ง "Minimum font size" ไว้ (ถ้าเป็นตัวหนังสือธรรมดาจะถูกบังคับขยายจนล้นช่อง)
+// width/height = ขนาดกล่องเป็น % ของช่อง (cqw) / ใน board.css ค่า font-size 160px = 16% ของช่อง (10px = 1%)
+// fit = ความกว้างที่ให้ข้อความยาวบีบลงมาพอดี (% ของช่อง) ไม่ระบุ = กว้างตามตัวอักษรปกติ
+function CellText({ className, width, height, fit, children, ...rest }) {
+  return (
+    <svg
+      className={`cell-text ${className}`}
+      viewBox={`0 0 ${width * 10} ${height * 10}`}
+      style={{ width: `${width}cqw`, height: `${height}cqw` }}
+      {...rest}
+    >
+      <text
+        x="50%"
+        y="50%"
+        textAnchor="middle"
+        dominantBaseline="central"
+        textLength={fit ? fit * 10 : undefined}
+        lengthAdjust={fit ? 'spacingAndGlyphs' : undefined}
+      >
+        {children}
+      </text>
+    </svg>
+  )
+}
+
 // ป้าย Obstacle บนกระดาน (M3.2: แสดงผลอย่างเดียว ยังไม่มีผลต่อ Robo)
 function ObstacleToken({ typeId, preview = false, damaged = false }) {
   const type = getObstacleType(typeId)
@@ -25,8 +51,12 @@ function ObstacleToken({ typeId, preview = false, damaged = false }) {
       className={`obstacle-token ${preview ? 'preview' : ''} ${damaged ? 'damaged' : ''}`}
       title={damaged ? `${type.label} (ชำรุด)` : type.label}
     >
-      <span className="obstacle-short">{type.short}</span>
-      <span className="obstacle-mark" aria-hidden="true">{OBSTACLE_MARKS[typeId]}</span>
+      <CellText className="obstacle-short" width={80} height={20} fit={type.short.length >= 5 ? 76 : undefined}>
+        {type.short}
+      </CellText>
+      <CellText className="obstacle-mark" width={50} height={50} aria-hidden="true">
+        {OBSTACLE_MARKS[typeId]}
+      </CellText>
     </span>
   )
 }
@@ -130,14 +160,16 @@ function Board({
               >
                 {isRoboCell && (
                   <div className="robo-token" title={`Robo หันไปทาง${selectedDirection.label}`}>
-                    <span className="robo-arrow" aria-hidden="true">{selectedDirection.arrow}</span>
-                    <span className="robo-label">ROBO</span>
+                    <CellText className="robo-arrow" width={46} height={34} aria-hidden="true">
+                      {selectedDirection.arrow}
+                    </CellText>
+                    <CellText className="robo-label" width={50} height={14}>ROBO</CellText>
                   </div>
                 )}
                 {cellType === 'locked-zone' && !isRoboCell && (
-                  <span className="lock-mark" aria-label="ล็อก">✦</span>
+                  <CellText className="lock-mark" width={30} height={30} aria-label="ล็อก">✦</CellText>
                 )}
-                {isStartCell && <span className="start-label">START</span>}
+                {isStartCell && <CellText className="start-label" width={60} height={14}>START</CellText>}
                 {obstacle && (
                   <ObstacleToken typeId={obstacle.typeId} damaged={isObstacleDamaged} />
                 )}

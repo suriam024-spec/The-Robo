@@ -4,7 +4,7 @@ import { TURN_DIRECTIONS } from '../../data/constants.js'
 function TurnDirectionScreen({ firstPlayerName, selected, onSelect, onConfirm, onBack }) {
   return (
     <section className="screen-card" aria-labelledby="turn-direction-title">
-      <span className="step-label">GAME SETUP · 04</span>
+      <span className="step-label">GAME START</span>
       <h2 id="turn-direction-title">
         ผู้เล่นคนแรกคือ <span className="highlight-name">{firstPlayerName}</span>
       </h2>

@@ -2,13 +2,12 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// M4.4c: เหลือเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (Crash ตกแมพบังคับจบรอบ, Reset ไม่ใช่ Crash, Crash จาก Virus)
-// สถานการณ์ของ M4.4b ผ่านแล้ว ตัดออก อยู่ใน commit b2b5ac3 / M4.4a ใน 9af72ee / M4.3 กลุ่ม 3 ใน b1dc8ab
-// สถานการณ์ของกลุ่ม 2 (โคตรไวรัส / แอนตี้ไวรัส) ถูกตัดออกแล้ว: ตรรกะล็อกไว้ใน tests/virusBlock.mjs และอยู่ใน git commit d89ea14
-// สถานการณ์ของกลุ่ม 1 อยู่ใน commit 22abc4d (ส่วนของ M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
+// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (งานเล็ก: ป้าย Obstacle ยาว)
+// สถานการณ์ของ M4.4c อยู่ใน commit 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee / M4.3 กลุ่ม 3 ใน b1dc8ab / กลุ่ม 2 ใน d89ea14
+// กลุ่ม 1 ใน 22abc4d (M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
 // พิกัดที่เขียนในข้อความนับจาก 1 (แถว 1 = บนสุด) ตรงกับที่แสดงบนหน้าจอ
-// พิกัดในข้อมูล (row, col) นับจาก 0 เหมือนในโค้ดเกม ทั้งหมดอยู่บนกระดาน 9x9 (Starting Point = แถว 5 · คอลัมน์ 5)
+// พิกัดในข้อมูล (row, col) นับจาก 0 เหมือนในโค้ดเกม ขนาดกระดานตามฟิลด์ boardSize
 //
 // ฟิลด์ของสถานการณ์:
 //   playerCount (ไม่ระบุ = ใช้ผู้เล่นทั้งหมดที่ตั้งไว้ในหน้า Setup) / boardSize / robo / obstacles
@@ -26,127 +25,69 @@ const DEFAULT_MOVEMENT_CARDS = {
 const DEFAULT_VIRUS_HAND = ["broken-leg", "anti-virus"];
 const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
-const WALK_PILE = [
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-  "walk",
-];
-const VIRUS_PILE = ["broken-leg", "backtrack", "i-take", "loose-bolt"];
-
 export const DEV_SCENARIOS = [
   {
-    id: "crash-offmap",
-    title: "1. Crash ตกแมพ: รอบจบทันที ผู้เล่นที่เหลือข้ามตา",
+    id: "long-labels",
+    title: "1. ป้าย Obstacle บนกระดาน 13x13",
     summary:
-      "Robo อยู่ใกล้ขอบ และมี Scrap ที่ชำรุดอยู่ 1 อัน: Player 1 แนบ ขาหัก แล้วเล่น Walk++ จนตกแมพ รอบนี้จบทันที ข้าม Player 2 และ 3 ไปรอบใหม่ (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 6, facing: "RIGHT" },
-    obstacles: [{ typeId: "scrap", row: 1, col: 1, damagedTurns: 1 }],
-    cards: {
-      hands: [
-        ["walk-plus-plus", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-      ],
-      drawPile: WALK_PILE,
-      discardPile: [],
-    },
-    virus: {
-      hands: [
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-      ],
-      drawPile: VIRUS_PILE,
-      discardPile: [],
-    },
+      "วาง Obstacle ครบ 14 ชนิดบนกระดาน 13x13 เพื่อดูว่าชื่อยาว (MAGNET, SPRING, BOOST+) อยู่ในกรอบครบ (ใช้ผู้เล่น 2 คนแรก)",
+    playerCount: 2,
+    boardSize: 13,
+    robo: { row: 6, col: 6, facing: "UP" },
+    obstacles: [
+      { typeId: "wall", row: 1, col: 0 },
+      { typeId: "oil", row: 1, col: 1 },
+      { typeId: "scrap", row: 1, col: 2 },
+      { typeId: "hole", row: 1, col: 3 },
+      { typeId: "magnet", row: 1, col: 4 },
+      { typeId: "destroyer", row: 1, col: 5 },
+      { typeId: "spring", row: 1, col: 6 },
+      { typeId: "booster", row: 2, col: 0 },
+      { typeId: "booster-plus", row: 2, col: 1 },
+      { typeId: "shuffler", row: 2, col: 2 },
+      { typeId: "reset", row: 2, col: 3 },
+      { typeId: "blue-screen", row: 2, col: 4 },
+      { typeId: "protect", row: 2, col: 5 },
+      { typeId: "support", row: 2, col: 6 },
+    ],
     steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ขาหัก แล้วกดการ์ด Walk++ (เดินจนตกแมพ) ดูข้อความ ปุ่มจบตา และกล่อง VIRUS ที่รอผล",
-      "กดปุ่ม จบรอบ แล้วดูข้อความที่ขึ้นหลังส่งต่อ และกระดาน (Scrap ที่ แถว 2 · คอลัมน์ 2)",
-      "กด เริ่มตา ของผู้เล่นที่ขึ้นมา (ต้องเป็น Player 1) เล่น Walk ดูจำนวนก้าว",
+      "ดูป้ายบนกระดาน แถว 2 และ แถว 3",
+      "ย่อ/ขยายหน้าต่างเบราว์เซอร์ แล้วดูป้ายอีกครั้ง",
+      "ดูช่องกลางกระดาน (ROBO และ START) กับช่องเขตล็อกรอบ ๆ",
     ],
     expect: [
-      "ข้อ 1: เปิด Hand ดูก่อนเล่น จะมีการ์ด ขาหัก ให้แนบ / หลังกด Walk++ Robo เดิน 2 ช่องแล้วตกแมพ Crash +1 กลับ Starting Point ที่ แถว 5 · คอลัมน์ 5 หันขวา CRASH เป็น 1 / ข้อความท้ายผลการเดิน: Crash! รอบนี้จบทันที ผู้เล่นที่เหลือข้ามตา / ปุ่มเปลี่ยนเป็น จบรอบ · ข้ามผู้เล่นที่เหลือ และมีบรรทัด Crash! รอบนี้จบทันที ... (Virus ที่รอผลอยู่จะถูกล้าง) / กล่อง VIRUS ที่รอผลยังเห็นขาหัก 1 ใบ (จะถูกล้างตอนจบรอบ)",
-      "ข้อ 2: หลังกด จบรอบ ผู้เล่นถัดไปเป็น Player 1 (ไม่ใช่ Player 2) และบนแผงมีข้อความ ล่าสุด: Crash! รอบนี้จบทันที ข้ามผู้เล่น: Player 2, Player 3 / Scrap ที่ แถว 2 · คอลัมน์ 2 หายชำรุด (ครบ 1 Turn) / กล่อง VIRUS ที่รอผลว่าง",
-      "ข้อ 3: Player 1 เล่น Walk ในรอบใหม่ Robo ไปที่ แถว 5 · คอลัมน์ 6 (เดิน 1 ช่อง ขาหักที่ค้างอยู่ถูกล้างไปแล้ว จึงไม่ลดก้าว) CRASH ยังเป็น 1",
+      "ข้อ 1: แถว 2 มี WALL OIL SCRAP HOLE MAGNET DESTR SPRING / แถว 3 มี BOOST BOOST+ SHUF RESET BLUE PROT SUPP ทุกชื่ออ่านได้ครบ ไม่ชนหรือล้นกรอบสีส้ม",
+      "ข้อ 2: ชื่อยังอยู่ในกรอบ (ถ้าหน้าต่างแคบมากจนช่องเล็กจิ๋ว ชื่อจะเปลี่ยนเป็นเครื่องหมายแทน เป็นของเดิม)",
+      "ข้อ 3: ลูกศร ROBO และ START อยู่ในช่องกลางครบ ไม่ซ้อนกัน เขตล็อกมีเครื่องหมาย ✦ ทั้ง 8 ช่อง",
     ],
   },
   {
-    id: "crash-reset-no",
-    title: "2. ไม่ใช่ Crash ไม่จบรอบ: Reset พา Robo กลับ Starting Point",
+    id: "robo-on-obstacle",
+    title: "2. Robo ยืนบน Obstacle (ป้ายย่อที่มุม)",
     summary:
-      "Reset ที่ แถว 5 · คอลัมน์ 4: Player 1 เดินไปหยุดบน Reset Robo กลับ Starting Point แต่ไม่นับ Crash รอบยังเล่นต่อ Player 2 ได้เล่น (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 1, facing: "RIGHT" },
-    obstacles: [{ typeId: "reset", row: 4, col: 3 }],
-    cards: {
-      hands: [
-        ["walk-plus", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-      ],
-      drawPile: WALK_PILE,
-      discardPile: [],
-    },
-    virus: {
-      hands: [
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-      ],
-      drawPile: VIRUS_PILE,
-      discardPile: [],
-    },
-    steps: [
-      "กด เปิด Hand ของ Player 1 แล้วกดการ์ด Walk+ (หยุดบน Reset) ดูตำแหน่ง Robo ปุ่มจบตา และจำนวน CRASH",
-      "กด จบตา แล้วดูว่าผู้เล่นถัดไปคือ Player 2 (ไม่มีข้อความข้ามผู้เล่น)",
+      "Robo ยืนบนช่อง MAGNET ของกระดาน 13x13: ดูเครื่องหมายเล็กที่มุมช่อง (ใช้ผู้เล่น 2 คนแรก)",
+    playerCount: 2,
+    boardSize: 13,
+    robo: { row: 1, col: 4, facing: "UP" },
+    obstacles: [
+      { typeId: "wall", row: 1, col: 0 },
+      { typeId: "oil", row: 1, col: 1 },
+      { typeId: "scrap", row: 1, col: 2 },
+      { typeId: "hole", row: 1, col: 3 },
+      { typeId: "magnet", row: 1, col: 4 },
+      { typeId: "destroyer", row: 1, col: 5 },
+      { typeId: "spring", row: 1, col: 6 },
+      { typeId: "booster", row: 2, col: 0 },
+      { typeId: "booster-plus", row: 2, col: 1 },
+      { typeId: "shuffler", row: 2, col: 2 },
+      { typeId: "reset", row: 2, col: 3 },
+      { typeId: "blue-screen", row: 2, col: 4 },
+      { typeId: "protect", row: 2, col: 5 },
+      { typeId: "support", row: 2, col: 6 },
     ],
+    steps: ["ดูช่อง แถว 2 · คอลัมน์ 5"],
     expect: [
-      "ข้อ 1: Player 1 เล่น Walk+ หยุดบน Reset Robo กลับ Starting Point ที่ แถว 5 · คอลัมน์ 5 หันขวา CRASH ยังเป็น 0 / ข้อความ The Reset ทำงาน ... (ไม่นับ Crash) / ปุ่มยังเป็น จบตา · ส่งต่อผู้เล่นถัดไป (ไม่ใช่ จบรอบ) และไม่มีบรรทัด Crash! รอบนี้จบทันที",
-      "ข้อ 2: หลังกด จบตา ผู้เล่นถัดไปเป็น Player 2 และไม่มีข้อความข้ามผู้เล่น",
-    ],
-  },
-  {
-    id: "crash-virus",
-    title: "3. Crash จาก Virus: ซ่อมได้ใช่ไหม? ซ่อม Destroyer ใต้ Robo",
-    summary:
-      "Destroyer ที่ชำรุดอยู่ข้างหน้า Robo: Player 1 แนบ ซ่อมได้ใช่ไหม? แล้วเดินไปหยุดบน Destroyer → Destroyer ถูกซ่อมและพัง Robo (Crash จากผลของ Virus) รอบจบทันที (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 1, facing: "RIGHT" },
-    obstacles: [{ typeId: "destroyer", row: 4, col: 2, damagedTurns: 1 }],
-    cards: {
-      hands: [
-        ["walk", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-      ],
-      drawPile: WALK_PILE,
-      discardPile: [],
-    },
-    virus: {
-      hands: [
-        ["repair-yes", "broken-leg"],
-        ["broken-leg", "backtrack"],
-        ["broken-leg", "backtrack"],
-      ],
-      drawPile: VIRUS_PILE,
-      discardPile: [],
-    },
-    steps: [
-      "กด เปิด Hand ของ Player 1 กดปุ่ม 'แนบกับ Movement ตานี้' ที่การ์ด ซ่อมได้ใช่ไหม? แล้วกดการ์ด Walk ดูข้อความ จำนวน CRASH และปุ่มจบตา",
-      "กดปุ่ม จบรอบ แล้วดูว่าผู้เล่นถัดไปคือ Player 1 (รอบใหม่) และมีข้อความข้ามผู้เล่น",
-    ],
-    expect: [
-      "ข้อ 1: ก่อนกดเล่น ใต้การ์ด Movement ขึ้นข้อความ แนบ ซ่อมได้ใช่ไหม? ไว้แล้ว / หลังกด Walk: ข้อความ ซ่อม The Destroyer ที่ แถว 5 · คอลัมน์ 3 (ตัวนับชำรุด 1 → 0) → ผลที่ทำงานทันที: Robo ก้าวเข้า The Destroyer แล้วพัง! Crash +1 · Robo กลับ Starting Point ที่ แถว 5 · คอลัมน์ 5 CRASH เป็น 1 / ท้ายข้อความ Crash! รอบนี้จบทันที ... และปุ่มเป็น จบรอบ · ข้ามผู้เล่นที่เหลือ",
-      "ข้อ 2: หลังกด จบรอบ ผู้เล่นถัดไปเป็น Player 1 (รอบใหม่) และมีข้อความ ล่าสุด: Crash! รอบนี้จบทันที ข้ามผู้เล่น: Player 2, Player 3",
+      "ข้อ 1: มีตัว ROBO กับลูกศรชี้ขึ้นอยู่กลางช่อง และมีป้ายเล็กของ MAGNET ที่มุมขวาบน เครื่องหมายไม่ล้นออกนอกป้ายเล็ก",
     ],
   },
 ];

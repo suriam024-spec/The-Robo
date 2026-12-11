@@ -74,10 +74,16 @@
   background: #49412f;
 }
 
+/* ตัวหนังสือในช่องเป็น SVG (ดู CellText ใน Board.jsx): font-size 10px = 1% ของช่อง */
+.cell-text {
+  flex: 0 0 auto;
+  overflow: visible;
+  fill: currentColor;
+}
+
 .lock-mark {
   color: #c6a96a;
-  font-size: 30cqw;
-  line-height: 1;
+  font-size: 300px;
   opacity: 0.8;
 }
 
@@ -95,7 +101,7 @@
 }
 
 .cell.starting-point:not(.has-robo) .start-label {
-  font-size: 16cqw;
+  font-size: 220px;
 }
 
 /* M3.2: ช่องที่แตะเลือกได้ตอนวาง Obstacle */
@@ -166,18 +172,15 @@
 }
 
 .obstacle-short {
-  font-size: 16cqw;
+  font-size: 200px;
   font-weight: 900;
   letter-spacing: 0;
-  line-height: 1;
-  white-space: nowrap;
 }
 
 .obstacle-mark {
   display: none;
-  font-size: 50cqw;
+  font-size: 500px;
   font-weight: 900;
-  line-height: 1;
 }
 
 /* ถ้า Robo ยืนบนช่องที่มี Obstacle ให้ป้าย Obstacle ย่อเป็นป้ายเล็กที่มุม */
@@ -196,7 +199,7 @@
 
 .cell.has-robo .obstacle-mark {
   display: inline;
-  font-size: 22cqw;
+  font-size: 260px;
 }
 
 .robo-token {
@@ -214,25 +217,30 @@
 }
 
 .robo-arrow {
-  font-size: 28cqw;
+  font-size: 340px;
   font-weight: 900;
-  line-height: 1;
 }
 
 .robo-label {
   margin-top: 1cqw;
-  font-size: 9cqw;
+  font-size: 140px;
   font-weight: 900;
   letter-spacing: 0.06em;
-  line-height: 1;
 }
 
 .start-label {
   color: #182014;
-  font-size: 9cqw;
+  font-size: 140px;
   font-weight: 900;
-  letter-spacing: 0.08em;
-  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+/* ช่องเล็ก (เช่น 13x13): ขยายป้ายให้ชื่อยาว (MAGNET, SPRING, BOOST+) มีที่พอ */
+@container (max-width: 56px) {
+  .obstacle-token {
+    width: 92cqw;
+    height: 92cqw;
+  }
 }
 
 /* Very small cells (e.g. 13x13 on mobile): hide labels that would be unreadable */
@@ -243,7 +251,7 @@
   }
 
   .robo-arrow {
-    font-size: 46cqw;
+    font-size: 460px;
   }
 
   .obstacle-short {
