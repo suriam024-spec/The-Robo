@@ -2,9 +2,9 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (งานเล็ก: ป้าย Obstacle ยาว)
-// สถานการณ์ของ M4.4c อยู่ใน commit 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee / M4.3 กลุ่ม 3 ใน b1dc8ab / กลุ่ม 2 ใน d89ea14
-// กลุ่ม 1 ใน 22abc4d (M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
+// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M5.1 ชุด B: ขั้น Program วางคว่ำ → เปิดทีละคน)
+// สถานการณ์ของงานเล็ก (ป้าย Obstacle) อยู่ใน commit da085da / M4.4c ใน 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee
+// M4.3 กลุ่ม 3 ใน b1dc8ab / กลุ่ม 2 ใน d89ea14 / กลุ่ม 1 ใน 22abc4d (M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
 // พิกัดที่เขียนในข้อความนับจาก 1 (แถว 1 = บนสุด) ตรงกับที่แสดงบนหน้าจอ
 // พิกัดในข้อมูล (row, col) นับจาก 0 เหมือนในโค้ดเกม ขนาดกระดานตามฟิลด์ boardSize
@@ -27,67 +27,140 @@ const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
 export const DEV_SCENARIOS = [
   {
-    id: "long-labels",
-    title: "1. ป้าย Obstacle บนกระดาน 13x13",
+    id: "program-basic",
+    title: "1. วางคว่ำครบ 3 คน แล้วเปิดทีละคน",
     summary:
-      "วาง Obstacle ครบ 14 ชนิดบนกระดาน 13x13 เพื่อดูว่าชื่อยาว (MAGNET, SPRING, BOOST+) อยู่ในกรอบครบ (ใช้ผู้เล่น 2 คนแรก)",
-    playerCount: 2,
-    boardSize: 13,
-    robo: { row: 6, col: 6, facing: "UP" },
-    obstacles: [
-      { typeId: "wall", row: 1, col: 0 },
-      { typeId: "oil", row: 1, col: 1 },
-      { typeId: "scrap", row: 1, col: 2 },
-      { typeId: "hole", row: 1, col: 3 },
-      { typeId: "magnet", row: 1, col: 4 },
-      { typeId: "destroyer", row: 1, col: 5 },
-      { typeId: "spring", row: 1, col: 6 },
-      { typeId: "booster", row: 2, col: 0 },
-      { typeId: "booster-plus", row: 2, col: 1 },
-      { typeId: "shuffler", row: 2, col: 2 },
-      { typeId: "reset", row: 2, col: 3 },
-      { typeId: "blue-screen", row: 2, col: 4 },
-      { typeId: "protect", row: 2, col: 5 },
-      { typeId: "support", row: 2, col: 6 },
-    ],
+      "3 คน กระดาน 9x9 Robo อยู่ Starting Point หันขวา: ทุกคนวางคว่ำก่อน แล้วค่อยเปิดตามลำดับ (ใช้ผู้เล่น 3 คนแรก)",
+    playerCount: 3,
+    boardSize: 9,
+    robo: { row: 4, col: 4, facing: "RIGHT" },
+    obstacles: [],
+    cards: {
+      hands: [
+        ["walk-plus", "walk", "turn-left", "turn-around"],
+        ["walk", "walk-plus-plus", "turn-right", "turn-left"],
+        ["turn-right-plus", "walk", "turn-left", "walk"],
+      ],
+      drawPile: [
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+      ],
+      discardPile: [],
+    },
     steps: [
-      "ดูป้ายบนกระดาน แถว 2 และ แถว 3",
-      "ย่อ/ขยายหน้าต่างเบราว์เซอร์ แล้วดูป้ายอีกครั้ง",
-      "ดูช่องกลางกระดาน (ROBO และ START) กับช่องเขตล็อกรอบ ๆ",
+      "Player 1: กด เริ่มวางการ์ด → เปิด Hand → เลือก Walk+ → กด ยืนยันวางการ์ดคว่ำ",
+      "Player 2: กด ฉันคือ Player 2 → เปิด Hand → เลือก Walk → ยืนยัน",
+      "Player 3: เปิด Hand → เลือก Turn Right+ → ยืนยัน",
+      "กด เปิดการ์ดของ Player 1 → กด จบตา → เปิดของ Player 2 → จบตา → เปิดของ Player 3 → จบรอบ",
     ],
     expect: [
-      "ข้อ 1: แถว 2 มี WALL OIL SCRAP HOLE MAGNET DESTR SPRING / แถว 3 มี BOOST BOOST+ SHUF RESET BLUE PROT SUPP ทุกชื่ออ่านได้ครบ ไม่ชนหรือล้นกรอบสีส้ม",
-      "ข้อ 2: ชื่อยังอยู่ในกรอบ (ถ้าหน้าต่างแคบมากจนช่องเล็กจิ๋ว ชื่อจะเปลี่ยนเป็นเครื่องหมายแทน เป็นของเดิม)",
-      "ข้อ 3: ลูกศร ROBO และ START อยู่ในช่องกลางครบ ไม่ซ้อนกัน เขตล็อกมีเครื่องหมาย ✦ ทั้ง 8 ช่อง",
+      'ข้อ 1: หลังกดยืนยันแต่ละครั้งจะขึ้นหน้าส่งอุปกรณ์ "PROGRAM · วางการ์ดคว่ำ 2/3" แล้ว "3/3" ไม่เห็นการ์ดของคนก่อน และ Robo ไม่ขยับระหว่างวาง',
+      "ข้อ 2: ก่อนเลือกการ์ด ปุ่มยืนยันกดไม่ได้ / เลือกใบอื่นต่อ ใบที่เลือกเปลี่ยนตาม (มี ✓ หน้าชื่อ) / กดใบเดิมซ้ำจะยกเลิกการเลือก",
+      'ข้อ 3: วางครบแล้วขึ้น "REVEAL · เปิดการ์ด" มีปุ่ม เปิดการ์ดของ Player 1 และชื่อผู้เล่นที่เปิดแล้วมี ✓ ต่อท้าย',
+      "ข้อ 4: เปิด Player 1 (Walk+) Robo ไป แถว 5 · คอลัมน์ 7 / เปิด Player 2 (Walk) ไป แถว 5 · คอลัมน์ 8 / เปิด Player 3 (Turn Right+) หันลงแล้วเดิน 1 ช่อง ไป แถว 6 · คอลัมน์ 8",
+      'ข้อ 5: หลังเปิดใบสุดท้าย ปุ่มเป็น จบรอบ · เริ่มรอบใหม่ กดแล้วกลับไปหน้าส่งอุปกรณ์ "PROGRAM · วางการ์ดคว่ำ 1/3" ให้ Player 1',
+      "ข้อ 6: รอบใหม่ Player 1 มี Movement 3 ใบ (Walk, Turn Left, Turn Around) เพราะใช้ไป 1 ใบและมือยังไม่หมด จึงยังไม่เติม",
     ],
   },
   {
-    id: "robo-on-obstacle",
-    title: "2. Robo ยืนบน Obstacle (ป้ายย่อที่มุม)",
+    id: "program-virus",
+    title: "2. Virus ที่แนบของคนแรกมีผลกับคนถัดไป",
     summary:
-      "Robo ยืนบนช่อง MAGNET ของกระดาน 13x13: ดูเครื่องหมายเล็กที่มุมช่อง (ใช้ผู้เล่น 2 คนแรก)",
-    playerCount: 2,
-    boardSize: 13,
-    robo: { row: 1, col: 4, facing: "UP" },
-    obstacles: [
-      { typeId: "wall", row: 1, col: 0 },
-      { typeId: "oil", row: 1, col: 1 },
-      { typeId: "scrap", row: 1, col: 2 },
-      { typeId: "hole", row: 1, col: 3 },
-      { typeId: "magnet", row: 1, col: 4 },
-      { typeId: "destroyer", row: 1, col: 5 },
-      { typeId: "spring", row: 1, col: 6 },
-      { typeId: "booster", row: 2, col: 0 },
-      { typeId: "booster-plus", row: 2, col: 1 },
-      { typeId: "shuffler", row: 2, col: 2 },
-      { typeId: "reset", row: 2, col: 3 },
-      { typeId: "blue-screen", row: 2, col: 4 },
-      { typeId: "protect", row: 2, col: 5 },
-      { typeId: "support", row: 2, col: 6 },
+      "Player 1 วาง Walk แนบขาหัก / Player 2 วาง Walk++ : ตอนเปิด ขาหักไปลดระยะเดินของ Player 2 (ใช้ผู้เล่น 3 คนแรก)",
+    playerCount: 3,
+    boardSize: 9,
+    robo: { row: 4, col: 2, facing: "RIGHT" },
+    obstacles: [],
+    cards: {
+      hands: [
+        ["walk", "walk", "walk", "walk"],
+        ["walk-plus-plus", "walk", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
+      ],
+      drawPile: [
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+      ],
+      discardPile: [],
+    },
+    virus: {
+      hands: [
+        ["broken-leg", "anti-virus"],
+        ["broken-leg", "anti-virus"],
+        ["broken-leg", "anti-virus"],
+      ],
+      drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg"],
+      discardPile: [],
+    },
+    steps: [
+      "Player 1: เริ่มวางการ์ด → เปิด Hand → เลือก Walk และกด แนบกับ Movement ตานี้ ที่ ขาหัก → ยืนยัน",
+      "Player 2: เลือก Walk++ (ไม่แนบ) → ยืนยัน",
+      "Player 3: เลือก Walk (ไม่แนบ) → ยืนยัน",
+      "กด เปิดการ์ดของ Player 1 → ดูกล่อง VIRUS ที่รอผล → จบตา → เปิดของ Player 2",
     ],
-    steps: ["ดูช่อง แถว 2 · คอลัมน์ 5"],
     expect: [
-      "ข้อ 1: มีตัว ROBO กับลูกศรชี้ขึ้นอยู่กลางช่อง และมีป้ายเล็กของ MAGNET ที่มุมขวาบน เครื่องหมายไม่ล้นออกนอกป้ายเล็ก",
+      "ข้อ 1: เปิด Player 1 (Walk) Robo ไป แถว 5 · คอลัมน์ 4 กล่อง VIRUS ที่รอผล มี ขาหัก จาก Player 1 และ Virus กองทิ้ง 1 ใบ",
+      'ข้อ 2: เปิด Player 2 (Walk++ ปกติเดิน 3) ผลบอก "Virus ที่ทำงานกับ Movement นี้: ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น เดิน 2 ช่อง" Robo ไป แถว 5 · คอลัมน์ 6',
+    ],
+  },
+  {
+    id: "program-crash",
+    title: "3. Crash กลางรอบ: ใบที่วางไว้ของคนที่ถูกข้ามกลับกองทิ้ง",
+    summary:
+      "Robo อยู่ติดขอบขวา: Player 1 วาง Walk++ จะเดินตกกระดาน Player 2 กับ 3 ถูกข้าม (ใช้ผู้เล่น 3 คนแรก)",
+    playerCount: 3,
+    boardSize: 9,
+    robo: { row: 4, col: 7, facing: "RIGHT" },
+    obstacles: [],
+    cards: {
+      hands: [
+        ["walk-plus-plus", "walk", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
+        ["walk", "walk", "walk", "walk"],
+      ],
+      drawPile: [
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+        "walk",
+      ],
+      discardPile: [],
+    },
+    virus: {
+      hands: [
+        ["broken-leg", "anti-virus"],
+        ["broken-leg", "anti-virus"],
+        ["broken-leg", "anti-virus"],
+      ],
+      drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg"],
+      discardPile: [],
+    },
+    steps: [
+      "Player 1: เลือก Walk++ → ยืนยัน (ไม่แนบ)",
+      "Player 2: เลือก Walk และแนบ ขาหัก → ยืนยัน",
+      "Player 3: เลือก Walk → ยืนยัน",
+      "กด เปิดการ์ดของ Player 1 → ดูผล → กด จบรอบ · ข้ามผู้เล่นที่เหลือ",
+    ],
+    expect: [
+      "ข้อ 1: เปิด Player 1 (Walk++) เดินได้ 1 ช่องแล้วตกแมพ Crash 1 / 3 Robo กลับ Starting Point (แถว 5 · คอลัมน์ 5) ปุ่มเป็น จบรอบ · ข้ามผู้เล่นที่เหลือ",
+      'ข้อ 2: กดจบรอบ ขึ้นหน้าส่งอุปกรณ์ "PROGRAM · วางการ์ดคว่ำ 1/3" มีบรรทัด รอบที่แล้ว: Crash! ... ข้ามผู้เล่น: Player 2, Player 3 / ใบที่ผู้เล่นที่ถูกข้ามวางไว้ กลับกองทิ้ง',
+      "ข้อ 3: กดเริ่มวางการ์ดของรอบใหม่ Movement กองทิ้ง 3 ใบ (ใบที่วางของทั้ง 3 คน) Virus กองทิ้ง 1 ใบ (ขาหักที่ Player 2 แนบไว้) และ Player 1 มี Movement 3 ใบ",
     ],
   },
 ];

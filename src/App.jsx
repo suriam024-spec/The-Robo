@@ -54,7 +54,15 @@ import {
 import { createCardState, swapUnderDeck } from './game/cards/deck.js'
 import { createVirusState, isAttachableVirus } from './game/viruses/virusPlay.js'
 import { createDefaultSetupPlayers, getTurnOrder } from './game/players.js'
-import { chooseWarpAction, endTurnAction, playCardAction } from './game/turn/turnActions.js'
+import { chooseWarpAction } from './game/turn/turnActions.js'
+import {
+  createProgram,
+  finishRevealAction,
+  getProgramPhase,
+  nextPlacer,
+  placeProgramAction,
+  revealNextAction,
+} from './game/turn/programPhase.js'
 import { getDirectionInfo } from './utils/describe.js'
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
@@ -129,6 +137,11 @@ function App() {
   const [virusPlay, setVirusPlay] = useState(createVirusState)
   const [attachedVirusUid, setAttachedVirusUid] = useState(null)
 
+  // ขั้น Program (M5.1): program = สถานะรอบ (ลำดับ/การ์ดที่วางคว่ำ/จำนวนที่วางและเปิดแล้ว) ดู game/turn/programPhase.js
+  // selectedCardUid = Movement ที่ผู้เล่นกำลังเลือกจะวาง (ยังไม่ยืนยัน)
+  const [program, setProgram] = useState(null)
+  const [selectedCardUid, setSelectedCardUid] = useState(null)
+
   // Obstacle Setup (M3.2)
   const [obstacleHands, setObstacleHands] = useState([]) // มือที่เหลือของผู้เล่นแต่ละคน
   const [placedObstacles, setPlacedObstacles] = useState([])
@@ -146,6 +159,17 @@ function App() {
   const [missionOpen, setMissionOpen] = useState(false)
 
   const turnDirectionInfo = TURN_DIRECTIONS.find((item) => item.id === turnDirection)
+
+  // ขั้น Program (M5.1): 'placing' = กำลังวางคว่ำ / 'reveal' = กำลังเปิดทีละคน / 'done' = เปิดครบแล้ว รอกดจบรอบ
+  const programStage = getProgramPhase(program)
+  const doneCount = !program ? 0 : programStage === 'placing' ? program.placedCount : program.revealedCount
+  const doneFlags = program
+    ? players.map((_, index) => program.order.indexOf(index) < doneCount)
+    : []
+  const nextRevealerName =
+    program && program.revealedCount < program.order.length
+      ? (players[program.order[program.revealedCount]]?.name ?? '')
+      : ''
 
   // ผู้เล่นที่กำลังวาง Obstacle (เรียงตามลำดับตาเริ่มจากผู้เล่นคนแรก)
   const inObstaclePhase = phase === 'obstacle' || phase === 'obstacle-handoff'
@@ -223,6 +247,8 @@ function App() {
     setVirusSwapped(false)
     setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
+    setProgram(null)
+    setSelectedCardUid(null)
   }
 
   // เล่นการ์ด Movement จากมือผู้เล่นปัจจุบัน: การ์ดไปกองทิ้ง แล้วเดินตามคำสั่งของการ์ด (ตาละ 1 ใบ)
@@ -246,6 +272,7 @@ function App() {
       roundForcedEnd,
       cardPlayed,
       lastMove,
+      program,
     }
   }
 
@@ -267,13 +294,58 @@ function App() {
     cardLog: setCardLog,
     currentIndex: setCurrentIndex,
     lastMove: setLastMove,
+    program: setProgram,
   }
   function applyTurnPatch(patch) {
     for (const [key, value] of Object.entries(patch)) turnSetters[key](value)
   }
 
-  function handlePlayCard(cardUid) {
-    const out = playCardAction(currentGame(), { cardUid })
+  // เริ่ม Program รอบใหม่: ทุกคนต้องวางการ์ดคว่ำตามลำดับตา เริ่มที่ผู้เล่นคนแรก (M5.1)
+  function startProgram(firstIndex) {
+    setProgram(
+      createProgram({
+        firstPlayerIndex: firstIndex,
+        playerCount: players.length,
+        step: turnDirectionInfo.step,
+      }),
+    )
+    setSelectedCardUid(null)
+  }
+
+  // เลือก/ยกเลิกเลือก Movement ที่จะวางคว่ำ (ยังไม่วางจริงจนกว่าจะกดยืนยัน)
+  function handleSelectCard(cardUid) {
+    setSelectedCardUid(selectedCardUid === cardUid ? null : cardUid)
+  }
+
+  // ยืนยันวางการ์ดคว่ำ (Movement 1 ใบ + Virus ที่แนบ) แล้วส่งต่อคนถัดไป หรือเริ่มเปิดการ์ดเมื่อวางครบ
+  function handleConfirmPlace() {
+    const hand = cardState ? cardState.hands[currentIndex] : []
+    const hasCard = hand.length > 0
+    const out = placeProgramAction(currentGame(), {
+      cardUid: hasCard ? selectedCardUid : undefined,
+      virusUid: hasCard ? attachedVirusUid : undefined,
+    })
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setSelectedCardUid(null)
+    setAttachedVirusUid(null)
+    hidePrivateInfo()
+    const next = nextPlacer(out.patch.program)
+    if (next === null) {
+      // วางครบทุกคนแล้ว → เปิดการ์ดทีละคน (ไม่มีข้อมูลลับ ทุกคนดูหน้าจอร่วมกันได้)
+      setCurrentIndex(out.patch.program.order[0])
+      setTurnActive(true)
+      setPhase('board')
+    } else {
+      setCurrentIndex(next)
+      setTurnActive(false)
+      setPhase('handoff')
+    }
+  }
+
+  // เปิดการ์ดที่วางคว่ำของผู้เล่นคนถัดไป: Robo เดินและ Virus/Obstacle ทำงานเหมือนเล่นตอนถึงตา
+  function handleReveal() {
+    const out = revealNextAction(currentGame(), {})
     if (out.ok) applyTurnPatch(out.patch)
   }
 
@@ -378,7 +450,8 @@ function App() {
       return
     }
 
-    // ทุกคนวางครบแล้ว → เริ่มเกมที่ผู้เล่นคนแรก
+    // ทุกคนวางครบแล้ว → เริ่มเกม: ขั้น Program รอบแรกที่ผู้เล่นคนแรก
+    startProgram(firstPlayerIndex)
     setCurrentIndex(firstPlayerIndex)
     setTurnActive(false)
     hidePrivateInfo()
@@ -417,7 +490,7 @@ function App() {
   }
 
   // เครื่องมือทดสอบ (ชั่วคราว): ข้ามไปหน้ากระดานทันที โดยวาง Robo และ Obstacle ตามสถานการณ์
-  // ไม่เปลี่ยนกติกาเกม: เล่นต่อด้วยฟังก์ชันเดินและจบตาตัวเดิมทั้งหมด (ผู้เล่นคนแรกเริ่มตาแล้ว วนขวา)
+  // ไม่เปลี่ยนกติกาเกม: เล่นต่อด้วยขั้น Program ตัวเดิม (ผู้เล่นคนแรกต้องกดเริ่มวางการ์ดเอง วนขวา)
   function handleStartScenario(scenario) {
     const scenarioPlayers = scenario.playerCount ? setupPlayers.slice(0, scenario.playerCount) : setupPlayers
     const readyPlayers = scenarioPlayers.map((player, index) => ({
@@ -448,7 +521,9 @@ function App() {
     setCurrentIndex(0)
     setTurnDirection('RIGHT')
     setPendingTurnDirection(null)
-    setTurnActive(true)
+    setProgram(createProgram({ firstPlayerIndex: 0, playerCount: readyPlayers.length, step: 1 }))
+    setSelectedCardUid(null)
+    setTurnActive(false)
     hidePrivateInfo()
     setActiveScenario(scenario)
     setPhase('board')
@@ -492,22 +567,28 @@ function App() {
     setPhase('obstacle-handoff')
   }
 
+  // เริ่มตาวางการ์ดของผู้เล่นที่ถึงคิว (กดหลังรับเครื่อง)
   function handleStartTurn() {
     hidePrivateInfo()
     setCardPlayed(false)
     setVirusSwapped(false)
     setAttachedVirusUid(null)
+    setSelectedCardUid(null)
     setTurnActive(true)
     setPhase('board')
   }
 
+  // จบตาของคนที่เปิดการ์ดแล้ว: ไปเปิดของคนถัดไป หรือถ้าจบรอบ (เปิดครบ / Crash) เริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก
   function handleEndTurn() {
-    const out = endTurnAction(currentGame(), { step: turnDirectionInfo.step })
+    const out = finishRevealAction(currentGame(), { step: turnDirectionInfo.step })
     if (!out.ok) return // ต้องเลือกปลายทางของ Hole ก่อนจบตา
     applyTurnPatch(out.patch)
-    setTurnActive(false)
-    hidePrivateInfo()
-    setPhase('handoff')
+    if (out.decision.roundEnds) {
+      setTurnActive(false)
+      setSelectedCardUid(null)
+      hidePrivateInfo()
+      setPhase('handoff')
+    }
   }
 
   function handleResetGame() {
@@ -678,10 +759,17 @@ function App() {
               roundForcedEnd={roundForcedEnd}
               attachedVirusUid={attachedVirusUid}
               cardLog={cardLog}
+              stage={programStage === 'placing' ? 'placing' : 'reveal'}
+              selectedCardUid={selectedCardUid}
+              doneFlags={doneFlags}
+              nextRevealerName={nextRevealerName}
+              lastReveal={programStage === 'done'}
+              onSelectCard={handleSelectCard}
+              onConfirmPlace={handleConfirmPlace}
+              onReveal={handleReveal}
               onStartTurn={handleStartTurn}
               onToggleHand={() => setHandOpen(!handOpen)}
               onToggleMission={() => setMissionOpen(!missionOpen)}
-              onPlayCard={handlePlayCard}
               onSwapVirus={handleSwapVirus}
               onToggleAttachVirus={handleToggleAttachVirus}
               onChooseWarp={handleChooseWarp}
@@ -696,6 +784,9 @@ function App() {
         <HandoffScreen
           nextPlayerName={players[currentIndex].name}
           onStartTurn={handleStartTurn}
+          label={`PROGRAM · วางการ์ดคว่ำ ${program ? program.placedCount + 1 : 1}/${players.length}`}
+          actionText="เริ่มวางการ์ด"
+          note={program && program.placedCount === 0 && cardLog ? `รอบที่แล้ว: ${cardLog}` : ''}
         />
       )}
 

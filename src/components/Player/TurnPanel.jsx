@@ -5,6 +5,7 @@
 //   กดแนบกับ Movement ของตาได้ 1 ใบ + กล่อง "VIRUS ที่รอผล" (ทุกคนเห็น) แสดง Virus ที่จะไปติดกับ Movement ใบถัดไป และโล่กัน Virus
 // M4.4c: ถ้ามี Crash ในรอบนี้ (roundForcedEnd) แสดงข้อความ และปุ่มจบตาเปลี่ยนเป็น "จบรอบ" (ข้ามผู้เล่นที่เหลือ)
 // M4.4a: แสดงบัพ Booster ที่ติดอยู่ (boostBuff) ใต้กล่อง "VIRUS ที่รอผล" — บวกเข้า Movement ทุกใบจนจบเทิร์นหรือ Crash
+// M5.1 (ชุด B): ขั้น Program — stage 'placing' ผู้เล่นเลือก Movement 1 ใบ (แนบ Virus ได้) แล้วกดยืนยันวางคว่ำ / stage 'reveal' ทุกคนดูร่วมกัน กดเปิดการ์ดทีละคนแล้วจบตา
 // M4.3 กลุ่ม 3 (ชุด B): Virus ซ่อม/ทำให้ชำรุด Obstacle แนบได้เช่นกัน ผลเกิดทันทีหลัง Movement ของตานี้ (ข้อความเตือนใต้การ์ด) + บอกเมื่อผลรอเลือกปลายทาง Hole
 import { CRASH_LIMIT } from '../../data/constants.js'
 import { MOVEMENT_HAND_SIZE, getCardCommand } from '../../game/cards/movementCards.js'
@@ -46,10 +47,17 @@ function TurnPanel({
   roundForcedEnd = false,
   attachedVirusUid,
   cardLog,
+  stage = 'placing',
+  selectedCardUid = null,
+  doneFlags = [],
+  nextRevealerName = '',
+  lastReveal = false,
+  onSelectCard,
+  onConfirmPlace,
+  onReveal,
   onStartTurn,
   onToggleHand,
   onToggleMission,
-  onPlayCard,
   onSwapVirus,
   onToggleAttachVirus,
   onChooseWarp,
@@ -57,6 +65,7 @@ function TurnPanel({
   onResetGame,
 }) {
   const currentPlayer = players[currentIndex]
+  const isReveal = stage === 'reveal'
   const isChoosingWarp = Boolean(pendingWarp)
   // สลับ Virus ใต้กองได้ตาละ 1 ครั้ง และเฉพาะตอนมี Virus ครบ 2 ใบ (V3)
   const virusHandFull = virusHand.length >= VIRUS_HAND_SIZE
@@ -81,9 +90,12 @@ function TurnPanel({
   return (
     <section className="turn-panel" aria-labelledby="turn-title">
       <div className="turn-heading">
-        <span className="step-label">CURRENT TURN · {turnDirectionLabel}</span>
+        <span className="step-label">
+          {isReveal ? 'REVEAL · เปิดการ์ด' : 'PROGRAM · วางการ์ดคว่ำ'} · {turnDirectionLabel}
+        </span>
         <h2 id="turn-title">
-          ตาของ <span className="highlight-name">{currentPlayer.name}</span>
+          {isReveal ? 'เปิดการ์ดของ' : 'ตาวางการ์ดของ'}{' '}
+          <span className="highlight-name">{currentPlayer.name}</span>
         </h2>
       </div>
 
@@ -94,6 +106,7 @@ function TurnPanel({
             key={players[playerIndex].id}
           >
             {players[playerIndex].name}
+            {doneFlags[playerIndex] ? ' ✓' : ''}
           </li>
         ))}
       </ol>
@@ -101,17 +114,18 @@ function TurnPanel({
       {!turnActive && (
         <div className="turn-ready">
           <p className="screen-text">
-            ส่งอุปกรณ์ให้ {currentPlayer.name} แล้วกดเริ่มตา
+            ส่งอุปกรณ์ให้ {currentPlayer.name} แล้วกดเริ่มวางการ์ด
             Hand และ Secret Mission จะยังถูกซ่อนไว้จนกว่าจะกดปุ่ม
           </p>
           <button className="primary-button" type="button" onClick={onStartTurn}>
-            เริ่มตา · {currentPlayer.name}
+            เริ่มวางการ์ด · {currentPlayer.name}
           </button>
         </div>
       )}
 
       {turnActive && (
         <div className="turn-active">
+          {!isReveal && (
           <div className="private-toggles">
             <button
               className={`toggle-button ${handOpen ? 'open' : ''}`}
@@ -130,6 +144,7 @@ function TurnPanel({
               {missionOpen ? 'ซ่อน Secret Mission' : 'เปิด Secret Mission'}
             </button>
           </div>
+          )}
 
           <p className="private-note" aria-live="polite">
             Movement กองจั่ว {drawCount} ใบ · กองทิ้ง {discardCount} ใบ
@@ -178,18 +193,18 @@ function TurnPanel({
             </p>
           )}
 
-          {handOpen && (
+          {!isReveal && handOpen && (
             <div className="private-card hand-card">
               <div className="private-card-title">
                 HAND <span>· เห็นได้เฉพาะ {currentPlayer.name}</span>
               </div>
 
               <div className="card-group-label">
-                Movement Cards ({hand.length}){cardPlayed ? ' · ใช้การ์ดตานี้แล้ว' : ' · กดการ์ดเพื่อเล่น (ตาละ 1 ใบ)'}
+                Movement Cards ({hand.length}) · กดการ์ดเพื่อเลือกวางคว่ำ (ต้องวาง 1 ใบ)
               </div>
               {hand.length === 0 ? (
                 <p className="private-note">
-                  มือว่าง จะเติมให้ครบ {MOVEMENT_HAND_SIZE} ใบเมื่อจบตา
+                  มือว่าง ไม่มี Movement ให้วางรอบนี้ (จะเติมให้ครบ {MOVEMENT_HAND_SIZE} ใบปลายรอบ)
                 </p>
               ) : (
                 <div className="test-command-grid">
@@ -200,10 +215,14 @@ function TurnPanel({
                         className="test-command-button"
                         key={card.uid}
                         type="button"
-                        disabled={cardPlayed || isChoosingWarp || !command}
-                        onClick={() => onPlayCard(card.uid)}
+                        disabled={!command}
+                        aria-pressed={selectedCardUid === card.uid}
+                        onClick={() => onSelectCard(card.uid)}
                       >
-                        <span className="test-command-name">{command ? command.label : card.typeId}</span>
+                        <span className="test-command-name">
+                          {selectedCardUid === card.uid ? '✓ ' : ''}
+                          {command ? command.label : card.typeId}
+                        </span>
                         <span className="test-command-desc">{command ? describeCommand(command) : ''}</span>
                       </button>
                     )
@@ -211,14 +230,19 @@ function TurnPanel({
                 </div>
               )}
 
+              {selectedCardUid && (
+                <p className="private-note">
+                  เลือกวาง {getCardCommand(hand.find((item) => item.uid === selectedCardUid) ?? {})?.label ?? ''} แล้ว กดยืนยันด้านล่างเพื่อวางคว่ำ (วางแล้วเปลี่ยนไม่ได้)
+                </p>
+              )}
               {attachedType && !cardPlayed && (
                 <p className="private-note">
-                  แนบ {attachedType.label} ไว้แล้ว: {attachedNote}
+                  แนบ {attachedType.label} ไว้แล้ว (จะทำงานตอนเปิดการ์ดของคุณ): {attachedNote}
                 </p>
               )}
 
               <div className="card-group-label">
-                Virus Cards ({virusHand.length}) · แนบกับ Movement ได้ตาละ 1 ใบ
+                Virus Cards ({virusHand.length}) · แนบกับ Movement ที่วางได้ 1 ใบ
               </div>
               {virusHand.length === 0 ? (
                 <p className="private-note">
@@ -273,7 +297,7 @@ function TurnPanel({
             </div>
           )}
 
-          {missionOpen && (
+          {!isReveal && missionOpen && (
             <div className="private-card mission-card">
               <div className="private-card-title">
                 SECRET MISSION <span>· ข้อมูลทดสอบชั่วคราว</span>
@@ -283,8 +307,20 @@ function TurnPanel({
             </div>
           )}
 
+          {isReveal && !cardPlayed && (
+            <div className="turn-ready">
+              <p className="screen-text">
+                ทุกคนวางการ์ดคว่ำครบแล้ว ถึงตาเปิดการ์ดของ {currentPlayer.name} (ทุกคนดูหน้าจอร่วมกันได้)
+              </p>
+              <button className="primary-button" type="button" onClick={onReveal}>
+                เปิดการ์ดของ {currentPlayer.name}
+              </button>
+            </div>
+          )}
+
+          {isReveal && cardPlayed && (
           <div className="private-card">
-            <div className="private-card-title">ผลการเคลื่อนที่</div>
+            <div className="private-card-title">ผลการเคลื่อนที่ · {currentPlayer.name}</div>
 
             <div className="crash-counter" aria-live="polite">
               <span className="crash-label">CRASH</span>
@@ -321,21 +357,43 @@ function TurnPanel({
               </div>
             )}
 
-            <p className="test-result" aria-live="polite">{describeLastMove(lastMove)}</p>
+            <p className="test-result" aria-live="polite">
+              {lastMove ? describeLastMove(lastMove) : `${currentPlayer.name} ไม่มี Movement ให้วางในรอบนี้ (ข้ามตา)`}
+            </p>
           </div>
+          )}
 
-          <button
-            className="primary-button end-turn-button"
-            type="button"
-            disabled={isChoosingWarp}
-            onClick={onEndTurn}
-          >
-            {isChoosingWarp
-              ? 'เลือกปลายทาง Hole ก่อนจบตา'
-              : roundForcedEnd
-                ? 'จบรอบ · ข้ามผู้เล่นที่เหลือ'
-                : 'จบตา · ส่งต่อผู้เล่นถัดไป'}
-          </button>
+          {!isReveal && (
+            <button
+              className="primary-button end-turn-button"
+              type="button"
+              disabled={hand.length > 0 && !selectedCardUid}
+              onClick={onConfirmPlace}
+            >
+              {hand.length === 0
+                ? 'ไม่มีการ์ดให้วาง · ส่งต่อ'
+                : selectedCardUid
+                  ? 'ยืนยันวางการ์ดคว่ำ · ส่งต่อ'
+                  : 'เปิด Hand แล้วเลือก Movement 1 ใบก่อน'}
+            </button>
+          )}
+
+          {isReveal && cardPlayed && (
+            <button
+              className="primary-button end-turn-button"
+              type="button"
+              disabled={isChoosingWarp}
+              onClick={onEndTurn}
+            >
+              {isChoosingWarp
+                ? 'เลือกปลายทาง Hole ก่อนจบตา'
+                : roundForcedEnd
+                  ? 'จบรอบ · ข้ามผู้เล่นที่เหลือ'
+                  : lastReveal
+                    ? 'จบรอบ · เริ่มรอบใหม่'
+                    : `จบตา · เปิดการ์ดของ ${nextRevealerName}`}
+            </button>
+          )}
         </div>
       )}
 
