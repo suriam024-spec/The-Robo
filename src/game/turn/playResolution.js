@@ -11,6 +11,13 @@
 //   บัพอยู่จนจบเทิร์น (ผู้เล่นคนสุดท้ายของรอบกดจบตา) หรือจน Robo Crash (nextBoostBuff) ไม่ถูกใช้หมดไปกับใบเดียว
 //   Movement ที่ถูกโคตรไวรัสยกเลิกก็ไม่ทำให้บัพหาย
 //
+// M5.2 — น็อตหลุด: ถ้า withVirus.virusFirst และมี Virus ที่ทำงานทันที (กลุ่ม 3) ให้ทำ Virus → Movement
+//   Virus ทำงานที่ตำแหน่งของ Robo ก่อนเดิน (travel = ทิศที่ Robo หันอยู่ตอนนี้) แล้ว Movement เดินต่อจากตำแหน่งหลัง Virus
+//   ถ้าผลของ Virus ทำให้ Crash ส่วน Movement ยังทำต่อจากตำแหน่งใหม่ (เหมือนเดิมที่ Movement Crash แล้ว Virus ยังทำงาน)
+//   บัพ Booster ที่ Virus เพิ่งทำให้ได้ (เช่น ซ่อม Booster ใต้ Robo) บวกเข้าก้าวของ Movement ใบเดียวกันนี้ด้วย เพราะ Movement เดินหลังจากได้บัพ (ถ้า Virus ทำให้ Crash บัพถูกล้าง ไม่บวก)
+//   ถ้า Virus ทำให้ต้องเลือกปลายทาง Hole: Movement รอ (deferredMovement) จนเลือกเสร็จ (chooseWarpAction เรียก runMovement ต่อ)
+//   คืนค่า pendingWarpSource = "virus" | "movement" | null บอกว่า pendingWarp มาจากส่วนไหน
+//
 // M4.4b — เหตุการณ์การ์ดของ Shuffler / Blue Screen / Support / Reset: resolvePlay รายงานรวมใน cardEvents (Movement ตามด้วย Virus ที่ทำงานทันที)
 //   ผู้เรียกนำไปใช้กับกองการ์ดด้วย applyCardEvents (game/turn/cardEffects.js) หลังเล่นการ์ดใบนี้เสร็จ
 
@@ -52,6 +59,20 @@ function getTravelDirection(movement, roboAfterMovement) {
   return movement.command.reverse === true ? OPPOSITE[facing] : facing;
 }
 
+// เดิน Movement 1 คำสั่งจาก robo ที่ให้มา แล้วคืนสถานะรวม (ใช้ทั้งในเส้นทางปกติและตอนรอ Hole ของน็อตหลุด)
+export function runMovement({ robo, obstacles, boardSize, command }) {
+  const engine = applyMovementCommand(robo, command, boardSize, obstacles);
+  return {
+    engine,
+    robo: engine.robo,
+    obstacles: applyDamageUids(obstacles, engine.damageUids),
+    crashes: engine.crashed || engine.destroyed ? 1 : 0,
+    boostGained: engine.boostGained,
+    cardEvents: [...engine.cardEvents],
+    pendingWarp: engine.pendingWarp,
+  };
+}
+
 // รันผล Virus ที่มีผลทันที (กลุ่ม 3) แล้วคืนสถานะรวม
 function runVirus({ robo, obstacles, boardSize, immediate, travel }) {
   const virus = applyObstacleVirus({
@@ -91,6 +112,9 @@ function runVirus({ robo, obstacles, boardSize, immediate, travel }) {
 //    deferred,           null หรือ { uid, typeId, ownerIndex, travel } เมื่อผลของ Virus ต้องรอการเลือกปลายทาง Hole ของ Movement
 //  }
 export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
+  if (withVirus.virusFirst && withVirus.immediate) {
+    return resolveVirusFirst({ robo, obstacles, boardSize, withVirus });
+  }
   let currentRobo = robo;
   let list = obstacles;
   let crashes = 0;
@@ -102,19 +126,23 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
   if (withVirus.movementCancelled) {
     movement = { cancelled: true, command: null, engine: null };
   } else {
-    const engine = applyMovementCommand(
+    const ran = runMovement({
       robo,
-      withVirus.command,
-      boardSize,
       obstacles,
-    );
-    movement = { cancelled: false, command: withVirus.command, engine };
-    currentRobo = engine.robo;
-    list = applyDamageUids(obstacles, engine.damageUids);
-    crashes += engine.crashed || engine.destroyed ? 1 : 0;
-    boostGained += engine.boostGained;
-    cardEvents.push(...engine.cardEvents);
-    pendingWarp = engine.pendingWarp;
+      boardSize,
+      command: withVirus.command,
+    });
+    movement = {
+      cancelled: false,
+      command: withVirus.command,
+      engine: ran.engine,
+    };
+    currentRobo = ran.robo;
+    list = ran.obstacles;
+    crashes += ran.crashes;
+    boostGained += ran.boostGained;
+    cardEvents.push(...ran.cardEvents);
+    pendingWarp = ran.pendingWarp;
   }
 
   let virus = null;
@@ -148,9 +176,73 @@ export function resolvePlay({ robo, obstacles, boardSize, withVirus }) {
     boostGained,
     cardEvents,
     pendingWarp,
+    pendingWarpSource: pendingWarp ? (virus ? "virus" : "movement") : null,
     movement,
     virus,
     deferred,
+    deferredMovement: null,
+  };
+}
+
+// น็อตหลุด: Virus → Movement (ดูหัวไฟล์ M5.2)
+function resolveVirusFirst({ robo, obstacles, boardSize, withVirus }) {
+  const ranVirus = runVirus({
+    robo,
+    obstacles,
+    boardSize,
+    immediate: withVirus.immediate,
+    travel: robo.facing,
+  });
+  let currentRobo = ranVirus.robo;
+  let list = ranVirus.obstacles;
+  let crashes = ranVirus.crashes;
+  let boostGained = ranVirus.boostGained;
+  const cardEvents = [...ranVirus.cardEvents];
+  let pendingWarp = ranVirus.pendingWarp;
+  let pendingWarpSource = pendingWarp ? "virus" : null;
+  let movement;
+  let deferredMovement = null;
+  // บัพที่ได้จาก Virus ก่อนเดิน (ถ้าไม่ Crash) บวกเข้า Movement ใบนี้
+  const command =
+    !withVirus.movementCancelled && ranVirus.crashes === 0
+      ? withBoostBuff(withVirus.command, ranVirus.boostGained)
+      : withVirus.command;
+
+  if (withVirus.movementCancelled) {
+    movement = { cancelled: true, command: null, engine: null };
+  } else if (pendingWarp) {
+    // ต้องเลือกปลายทาง Hole ของ Virus ก่อน Movement จึงรอ
+    movement = { cancelled: false, command, engine: null, deferred: true };
+    deferredMovement = { command };
+  } else {
+    const ran = runMovement({
+      robo: currentRobo,
+      obstacles: list,
+      boardSize,
+      command,
+    });
+    movement = { cancelled: false, command, engine: ran.engine };
+    currentRobo = ran.robo;
+    list = ran.obstacles;
+    crashes += ran.crashes;
+    boostGained += ran.boostGained;
+    cardEvents.push(...ran.cardEvents);
+    pendingWarp = ran.pendingWarp;
+    pendingWarpSource = pendingWarp ? "movement" : null;
+  }
+
+  return {
+    robo: currentRobo,
+    obstacles: list,
+    crashes,
+    boostGained,
+    cardEvents,
+    pendingWarp,
+    pendingWarpSource,
+    movement,
+    virus: ranVirus.virus,
+    deferred: null,
+    deferredMovement,
   };
 }
 

@@ -19,6 +19,7 @@ import {
   nextBoostBuff,
   resolveDeferredVirus,
   resolvePlay,
+  runMovement,
   withBoostBuff,
 } from "./playResolution.js";
 import { applyCardEvents } from "./cardEffects.js";
@@ -29,18 +30,22 @@ import { crashEndsRound, decideNextTurn, finishRound } from "./roundEnd.js";
 // รายชื่อ Booster / Booster+ ที่ทำงานตามลำดับ (จาก triggers ของผลดิบ) ใช้แสดงข้อความ (M4.4a)
 function boosterIds(engine) {
   return engine.triggers
-    .filter((trigger) => trigger.typeId === 'booster' || trigger.typeId === 'booster-plus')
-    .map((trigger) => trigger.typeId)
+    .filter(
+      (trigger) =>
+        trigger.typeId === "booster" || trigger.typeId === "booster-plus",
+    )
+    .map((trigger) => trigger.typeId);
 }
 
 export function buildMovementFields(label, movement, facingWhenCancelled) {
-  if (movement.cancelled) {
-    // Movement ถูกยกเลิกทั้งใบ (โคตรไวรัส / โคตรไวรัส+): ไม่เรียกตัวเดิน Robo อยู่ที่เดิมและ Magnet ไม่ทำงานจากการ์ดใบนี้
+  if (movement.deferred) {
+    // น็อตหลุด: Virus ทำงานก่อนและต้องเลือกปลายทาง Hole ก่อน Movement จึงยังไม่ได้เดิน (chooseWarpAction เติมผลจริงทีหลัง)
     return {
       label,
-      cancelled: true,
+      cancelled: false,
+      movementDeferred: true,
       steps: 0,
-      turn: 'NONE',
+      turn: "NONE",
       reversed: false,
       jumped: false,
       stepsTaken: 0,
@@ -58,9 +63,35 @@ export function buildMovementFields(label, movement, facingWhenCancelled) {
       boostGained: 0,
       boosters: [],
       facingAfterTurn: facingWhenCancelled,
-    }
+    };
   }
-  const { command, engine } = movement
+  if (movement.cancelled) {
+    // Movement ถูกยกเลิกทั้งใบ (โคตรไวรัส / โคตรไวรัส+): ไม่เรียกตัวเดิน Robo อยู่ที่เดิมและ Magnet ไม่ทำงานจากการ์ดใบนี้
+    return {
+      label,
+      cancelled: true,
+      steps: 0,
+      turn: "NONE",
+      reversed: false,
+      jumped: false,
+      stepsTaken: 0,
+      crashed: false,
+      blocked: false,
+      returnedToStart: false,
+      stoppedBy: null,
+      destroyed: false,
+      extraSteps: 0,
+      retreatSteps: 0,
+      bounces: [],
+      warp: null,
+      pendingWarp: false,
+      magnetEvents: [],
+      boostGained: 0,
+      boosters: [],
+      facingAfterTurn: facingWhenCancelled,
+    };
+  }
+  const { command, engine } = movement;
   return {
     label: command.label,
     steps: command.steps,
@@ -83,12 +114,12 @@ export function buildMovementFields(label, movement, facingWhenCancelled) {
     boostGained: engine.boostGained,
     boosters: boosterIds(engine),
     facingAfterTurn: engine.facingAfterTurn,
-  }
+  };
 }
 
 // สรุปผลของ Virus กลุ่ม 3 (ผลของ applyObstacleVirus ภายใน resolvePlay / resolveDeferredVirus) เก็บใน lastMove.virusResult
 export function summarizeVirus(virus, ownerName) {
-  const engine = virus.immediate ? virus.immediate.engine : null
+  const engine = virus.immediate ? virus.immediate.engine : null;
   return {
     typeId: virus.typeId,
     label: getVirusType(virus.typeId)?.label ?? virus.typeId,
@@ -113,7 +144,7 @@ export function summarizeVirus(virus, ownerName) {
           cardEvents: engine.cardEvents,
         }
       : null,
-  }
+  };
 }
 
 export function playCardAction(game, { cardUid, randomFn } = {}) {
@@ -134,7 +165,9 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
   } = game;
   if (!cardState || pendingWarp || cardPlayed) return { ok: false }; // ต้องเลือกปลายทางของ Hole ให้เสร็จก่อน / เล่นได้ตาละ 1 ใบ
 
-  const card = cardState.hands[currentIndex].find((item) => item.uid === cardUid);
+  const card = cardState.hands[currentIndex].find(
+    (item) => item.uid === cardUid,
+  );
   const command = card ? getCardCommand(card) : null;
   if (!command) return { ok: false };
 
@@ -142,11 +175,18 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
   // ถ้าไม่ถูกยกเลิกจึงเข้าคิว/ตั้งโล่ (Movement → Virus)
   const attachedCard =
     virusState && attachedVirusUid
-      ? (virusState.hands[currentIndex].find((item) => item.uid === attachedVirusUid) ?? null)
+      ? (virusState.hands[currentIndex].find(
+          (item) => item.uid === attachedVirusUid,
+        ) ?? null)
       : null;
   // บัพ Booster ที่ติดอยู่ถูกบวกเข้าก้าวของ Movement ใบนี้ก่อน แล้ว Virus (เช่น ขาหัก) ค่อยปรับต่อ (M4.4a)
   const boostedCommand = withBoostBuff(command, boostBuff);
-  const withVirus = playWithVirus(virusPlay, boostedCommand, attachedCard, currentIndex);
+  const withVirus = playWithVirus(
+    virusPlay,
+    boostedCommand,
+    attachedCard,
+    currentIndex,
+  );
 
   const played = playCard(cardState, currentIndex, cardUid);
   // Virus ที่แนบไปกองทิ้ง (แม้ถูกยกเลิก) และจะถูกจั่วเติมให้ครบ 2 ใบตอนจบตา
@@ -157,7 +197,10 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
 
   const nameOf = (index) => players[index]?.name ?? "?";
   const info = {
-    viruses: withVirus.applied.map((item) => ({ ...item, ownerName: nameOf(item.ownerIndex) })),
+    viruses: withVirus.applied.map((item) => ({
+      ...item,
+      ownerName: nameOf(item.ownerIndex),
+    })),
     attached:
       withVirus.virus && withVirus.virus.cancelled
         ? {
@@ -172,9 +215,18 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
 
   // M4.3 กลุ่ม 3: เล่น Movement (หรือถูกยกเลิก) แล้ว Virus กลุ่ม 3 ที่ไม่ถูกยกเลิกทำงานที่ตำแหน่งสุดท้ายของ Robo
   // ถ้า Movement จบที่ Hole ที่ต้องเลือกปลายทาง ผลของ Virus จะรอ (deferredVirus) จนเลือกเสร็จ
-  const result = resolvePlay({ robo, obstacles: placedObstacles, boardSize, withVirus });
+  const result = resolvePlay({
+    robo,
+    obstacles: placedObstacles,
+    boardSize,
+    withVirus,
+  });
   // บัพ Booster: หยุดบน Booster (จาก Movement หรือ Virus ที่ทำงานทันที) ได้บัพเพิ่ม / Crash ล้างบัพทั้งหมด
-  const nextBuff = nextBoostBuff({ buff: boostBuff, gained: result.boostGained, crashes: result.crashes });
+  const nextBuff = nextBoostBuff({
+    buff: boostBuff,
+    gained: result.boostGained,
+    crashes: result.crashes,
+  });
   // เหตุการณ์การ์ดจาก Shuffler / Blue Screen / Support / Reset (M4.4b): ใช้กับมือและกองการ์ดของทุกคนต่อจากการเล่นใบนี้
   const cardEffects = applyCardEvents({
     events: result.cardEvents,
@@ -190,8 +242,17 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
     attachedVirusUid: null,
     robo: result.robo,
     placedObstacles: result.obstacles,
-    // Hole ที่รอเลือกเพราะผลของ Virus ติดป้าย source เพื่อแยกจากของ Movement
-    pendingWarp: result.pendingWarp && result.virus ? { ...result.pendingWarp, source: "virus" } : result.pendingWarp,
+    // Hole ที่รอเลือกเพราะผลของ Virus ติดป้าย source เพื่อแยกจากของ Movement (น็อตหลุด: ถ้า Movement ยังรอ ใส่ thenMovement ไว้ใน pendingWarp)
+    pendingWarp:
+      result.pendingWarpSource === "virus"
+        ? {
+            ...result.pendingWarp,
+            source: "virus",
+            ...(result.deferredMovement
+              ? { thenMovement: result.deferredMovement }
+              : {}),
+          }
+        : result.pendingWarp,
     deferredVirus: result.deferred,
     boostBuff: nextBuff,
     cardState: cardEffects.cardState,
@@ -205,9 +266,16 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
       boostCleared: result.crashes > 0 && boostBuff + result.boostGained > 0,
       viruses: info.viruses,
       attached: info.attached,
-      virusResult: result.virus ? summarizeVirus(result.virus, virusOwner) : null,
+      virusResult: result.virus
+        ? summarizeVirus(result.virus, virusOwner)
+        : null,
       virusDeferred: result.deferred
-        ? { label: getVirusType(result.deferred.typeId)?.label ?? result.deferred.typeId, ownerName: virusOwner }
+        ? {
+            label:
+              getVirusType(result.deferred.typeId)?.label ??
+              result.deferred.typeId,
+            ownerName: virusOwner,
+          }
         : null,
     },
   };
@@ -235,8 +303,73 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
   if (!pendingWarp) return { ok: false };
 
   // วาร์ปเสร็จแล้วต่อด้วยขั้น Magnet (ถ้าปลายทางอยู่ในระยะ Magnet จะถูกดึง)
-  const done = finishHoleWarp(robo, pendingWarp, destinationUid, placedObstacles, boardSize);
+  const done = finishHoleWarp(
+    robo,
+    pendingWarp,
+    destinationUid,
+    placedObstacles,
+    boardSize,
+  );
   const afterWarp = applyDamageUids(placedObstacles, done.damageUids);
+
+  if (pendingWarp.source === "virus" && pendingWarp.thenMovement) {
+    // น็อตหลุด (Virus → Movement): Virus วาร์ปเสร็จแล้ว ตอนนี้ Movement เดินต่อจากตำแหน่งหลังวาร์ป
+    const then = pendingWarp.thenMovement;
+    const ran = runMovement({
+      robo: done.robo,
+      obstacles: afterWarp,
+      boardSize,
+      command: then.command,
+    });
+    const nextBuff = nextBoostBuff({
+      buff: boostBuff,
+      gained: ran.boostGained,
+      crashes: ran.crashes,
+    });
+    const cardEffects = applyCardEvents({
+      events: ran.cardEvents,
+      cardState,
+      virusState,
+      randomFn,
+    });
+    const movementFields = buildMovementFields(
+      then.command.label,
+      { cancelled: false, command: then.command, engine: ran.engine },
+      done.robo.facing,
+    );
+    const patch = {
+      robo: ran.robo,
+      placedObstacles: ran.obstacles,
+      // Movement อาจจบที่ Hole ที่ต้องเลือกอีกครั้ง (ไม่มี source เพราะเป็นของ Movement และ Virus ทำงานไปแล้ว)
+      pendingWarp: ran.pendingWarp,
+      boostBuff: nextBuff,
+      cardState: cardEffects.cardState,
+      virusState: cardEffects.virusState,
+      lastMove: {
+        ...lastMove,
+        ...movementFields,
+        movementDeferred: false,
+        boostTotal: nextBuff,
+        boostCleared:
+          lastMove.boostCleared ||
+          (ran.crashes > 0 && boostBuff + ran.boostGained > 0),
+        cardReport: [...(lastMove.cardReport ?? []), ...cardEffects.report],
+        roundForcedEnd: lastMove.roundForcedEnd || crashEndsRound(ran.crashes),
+        virusResult: {
+          ...lastMove.virusResult,
+          effect: {
+            ...lastMove.virusResult.effect,
+            pendingWarp: false,
+            warp: done.warp,
+            magnetEvents: done.magnetEvents,
+          },
+        },
+      },
+    };
+    if (ran.crashes > 0) patch.crashCount = crashCount + ran.crashes;
+    if (crashEndsRound(ran.crashes)) patch.roundForcedEnd = true;
+    return { ok: true, patch };
+  }
 
   if (pendingWarp.source === "virus") {
     // Hole ที่รอเลือกเกิดจากผลของ Virus กลุ่ม 3: เก็บผลวาร์ปไว้ในผลของ Virus
@@ -270,16 +403,27 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
       boardSize,
       deferred: deferredVirus,
     });
-    const nextBuff = nextBoostBuff({ buff: boostBuff, gained: ran.boostGained, crashes: ran.crashes });
+    const nextBuff = nextBoostBuff({
+      buff: boostBuff,
+      gained: ran.boostGained,
+      crashes: ran.crashes,
+    });
     // เหตุการณ์การ์ดของ Virus ที่ทำงานหลังเลือกปลายทาง Hole (M4.4b)
-    const cardEffects = applyCardEvents({ events: ran.cardEvents, cardState, virusState, randomFn });
+    const cardEffects = applyCardEvents({
+      events: ran.cardEvents,
+      cardState,
+      virusState,
+      randomFn,
+    });
     const patch = {
       robo: ran.robo,
       placedObstacles: ran.obstacles,
       boostBuff: nextBuff,
       cardState: cardEffects.cardState,
       virusState: cardEffects.virusState,
-      pendingWarp: ran.pendingWarp ? { ...ran.pendingWarp, source: "virus" } : null,
+      pendingWarp: ran.pendingWarp
+        ? { ...ran.pendingWarp, source: "virus" }
+        : null,
       deferredVirus: null,
       lastMove: {
         ...lastMove,
@@ -291,7 +435,10 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
         boostCleared: ran.crashes > 0 && boostBuff + ran.boostGained > 0,
         cardReport: cardEffects.report,
         roundForcedEnd: lastMove.roundForcedEnd || crashEndsRound(ran.crashes),
-        virusResult: summarizeVirus(ran.virus, players[deferredVirus.ownerIndex]?.name ?? "?"),
+        virusResult: summarizeVirus(
+          ran.virus,
+          players[deferredVirus.ownerIndex]?.name ?? "?",
+        ),
       },
     };
     if (ran.crashes > 0) patch.crashCount = crashCount + ran.crashes;
@@ -334,7 +481,12 @@ export function endTurnAction(game, { step, randomFn } = {}) {
   // และจั่ว Virus ให้ครบ 2 ใบ (ตัวแทนชั่วคราวของ Virus Draw ใน GDD หัวข้อ 25 จะย้ายไป M5 เช่นกัน — V3)
   const events = [];
   if (cardState) {
-    const refill = refillHand(cardState, currentIndex, MOVEMENT_HAND_SIZE, randomFn);
+    const refill = refillHand(
+      cardState,
+      currentIndex,
+      MOVEMENT_HAND_SIZE,
+      randomFn,
+    );
     patch.cardState = refill.state;
     if (refill.refilled) {
       events.push(
@@ -343,7 +495,12 @@ export function endTurnAction(game, { step, randomFn } = {}) {
     }
   }
   if (virusState) {
-    const topUp = topUpHand(virusState, currentIndex, VIRUS_HAND_SIZE, randomFn);
+    const topUp = topUpHand(
+      virusState,
+      currentIndex,
+      VIRUS_HAND_SIZE,
+      randomFn,
+    );
     patch.virusState = topUp.state;
     if (topUp.drawn.length > 0) {
       events.push(
@@ -360,7 +517,9 @@ export function endTurnAction(game, { step, randomFn } = {}) {
     forced: roundForcedEnd,
   });
   if (decision.skipped.length > 0) {
-    events.push(`Crash! รอบนี้จบทันที ข้ามผู้เล่น: ${decision.skipped.map((index) => players[index].name).join(", ")}`);
+    events.push(
+      `Crash! รอบนี้จบทันที ข้ามผู้เล่น: ${decision.skipped.map((index) => players[index].name).join(", ")}`,
+    );
   }
   if (events.length > 0) patch.cardLog = events.join(" / ");
   patch.cardPlayed = false;
@@ -370,7 +529,11 @@ export function endTurnAction(game, { step, randomFn } = {}) {
   // ตัวแทนชั่วคราวของ "จบรอบเกม" (M3): ผู้เล่นคนสุดท้ายของรอบกดจบตา (หรือมี Crash ในรอบนี้) → ลดตัวนับชำรุดลง 1,
   // บัพ Booster หมดอายุ, แอนตี้ไวรัส+ หมดอายุ (ถ้าจบเพราะ Crash คิว Virus ที่รอผลถูกล้างด้วย) จะย้ายไปผูกกับระบบรอบจริงใน M5
   if (decision.roundEnds) {
-    const closed = finishRound({ obstacles: placedObstacles, virusPlay, forced: roundForcedEnd });
+    const closed = finishRound({
+      obstacles: placedObstacles,
+      virusPlay,
+      forced: roundForcedEnd,
+    });
     patch.placedObstacles = closed.obstacles;
     patch.boostBuff = closed.boostBuff;
     patch.virusPlay = closed.virusPlay;
