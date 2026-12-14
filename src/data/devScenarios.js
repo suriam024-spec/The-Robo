@@ -2,8 +2,8 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M5.1 ชุด B: ขั้น Program วางคว่ำ → เปิดทีละคน)
-// สถานการณ์ของงานเล็ก (ป้าย Obstacle) อยู่ใน commit da085da / M4.4c ใน 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee
+// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M5.2 ชุด B: น็อตหลุด)
+// สถานการณ์ของ M5.1 (ขั้น Program) อยู่ใน commit beaeaf1 / งานเล็ก (ป้าย Obstacle) ใน da085da / M4.4c ใน 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee
 // M4.3 กลุ่ม 3 ใน b1dc8ab / กลุ่ม 2 ใน d89ea14 / กลุ่ม 1 ใน 22abc4d (M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
 // พิกัดที่เขียนในข้อความนับจาก 1 (แถว 1 = บนสุด) ตรงกับที่แสดงบนหน้าจอ
@@ -27,140 +27,93 @@ const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
 export const DEV_SCENARIOS = [
   {
-    id: "program-basic",
-    title: "1. วางคว่ำครบ 3 คน แล้วเปิดทีละคน",
+    id: "bolt-booster",
+    title: "1. น็อตหลุด + ซ่อม Booster ก่อนเดิน",
     summary:
-      "3 คน กระดาน 9x9 Robo อยู่ Starting Point หันขวา: ทุกคนวางคว่ำก่อน แล้วค่อยเปิดตามลำดับ (ใช้ผู้เล่น 3 คนแรก)",
+      "Player 1 แนบน็อตหลุด / Player 2 แนบ ซ่อมได้ใช่ไหม? ตอนที่ Robo ยืนบน Booster ชำรุด: ซ่อมก่อนเดิน ได้บัพแล้วเดินเพิ่ม (ใช้ผู้เล่น 3 คนแรก)",
     playerCount: 3,
     boardSize: 9,
     robo: { row: 4, col: 4, facing: "RIGHT" },
-    obstacles: [],
+    obstacles: [{ typeId: "booster", row: 4, col: 5, damagedTurns: 1 }],
     cards: {
-      hands: [
-        ["walk-plus", "walk", "turn-left", "turn-around"],
-        ["walk", "walk-plus-plus", "turn-right", "turn-left"],
-        ["turn-right-plus", "walk", "turn-left", "walk"],
-      ],
-      drawPile: [
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-      ],
-      discardPile: [],
-    },
-    steps: [
-      "Player 1: กด เริ่มวางการ์ด → เปิด Hand → เลือก Walk+ → กด ยืนยันวางการ์ดคว่ำ",
-      "Player 2: กด ฉันคือ Player 2 → เปิด Hand → เลือก Walk → ยืนยัน",
-      "Player 3: เปิด Hand → เลือก Turn Right+ → ยืนยัน",
-      "กด เปิดการ์ดของ Player 1 → กด จบตา → เปิดของ Player 2 → จบตา → เปิดของ Player 3 → จบรอบ",
-    ],
-    expect: [
-      'ข้อ 1: หลังกดยืนยันแต่ละครั้งจะขึ้นหน้าส่งอุปกรณ์ "PROGRAM · วางการ์ดคว่ำ 2/3" แล้ว "3/3" ไม่เห็นการ์ดของคนก่อน และ Robo ไม่ขยับระหว่างวาง',
-      "ข้อ 2: ก่อนเลือกการ์ด ปุ่มยืนยันกดไม่ได้ / เลือกใบอื่นต่อ ใบที่เลือกเปลี่ยนตาม (มี ✓ หน้าชื่อ) / กดใบเดิมซ้ำจะยกเลิกการเลือก",
-      'ข้อ 3: วางครบแล้วขึ้น "REVEAL · เปิดการ์ด" มีปุ่ม เปิดการ์ดของ Player 1 และชื่อผู้เล่นที่เปิดแล้วมี ✓ ต่อท้าย',
-      "ข้อ 4: เปิด Player 1 (Walk+) Robo ไป แถว 5 · คอลัมน์ 7 / เปิด Player 2 (Walk) ไป แถว 5 · คอลัมน์ 8 / เปิด Player 3 (Turn Right+) หันลงแล้วเดิน 1 ช่อง ไป แถว 6 · คอลัมน์ 8",
-      'ข้อ 5: หลังเปิดใบสุดท้าย ปุ่มเป็น จบรอบ · เริ่มรอบใหม่ กดแล้วกลับไปหน้าส่งอุปกรณ์ "PROGRAM · วางการ์ดคว่ำ 1/3" ให้ Player 1',
-      "ข้อ 6: รอบใหม่ Player 1 มี Movement 3 ใบ (Walk, Turn Left, Turn Around) เพราะใช้ไป 1 ใบและมือยังไม่หมด จึงยังไม่เติม",
-    ],
-  },
-  {
-    id: "program-virus",
-    title: "2. Virus ที่แนบของคนแรกมีผลกับคนถัดไป",
-    summary:
-      "Player 1 วาง Walk แนบขาหัก / Player 2 วาง Walk++ : ตอนเปิด ขาหักไปลดระยะเดินของ Player 2 (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 2, facing: "RIGHT" },
-    obstacles: [],
-    cards: {
-      hands: [
-        ["walk", "walk", "walk", "walk"],
-        ["walk-plus-plus", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-      ],
-      drawPile: [
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-      ],
+      hands: [["walk", "walk", "walk", "walk"], ["walk", "walk", "walk", "walk"], ["walk", "walk", "walk", "walk"]],
+      drawPile: ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"],
       discardPile: [],
     },
     virus: {
-      hands: [
-        ["broken-leg", "anti-virus"],
-        ["broken-leg", "anti-virus"],
-        ["broken-leg", "anti-virus"],
-      ],
+      hands: [["loose-bolt", "anti-virus"], ["repair-yes", "broken-leg"], ["broken-leg", "anti-virus"]],
       drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg"],
       discardPile: [],
     },
     steps: [
-      "Player 1: เริ่มวางการ์ด → เปิด Hand → เลือก Walk และกด แนบกับ Movement ตานี้ ที่ ขาหัก → ยืนยัน",
-      "Player 2: เลือก Walk++ (ไม่แนบ) → ยืนยัน",
-      "Player 3: เลือก Walk (ไม่แนบ) → ยืนยัน",
+      "Player 1: เริ่มวางการ์ด → เปิด Hand → เลือก Walk และกด แนบกับ Movement ที่วาง ที่ น็อตหลุด → ยืนยัน",
+      "Player 2: เลือก Walk และแนบ ซ่อมได้ใช่ไหม? → ยืนยัน / Player 3: เลือก Walk (ไม่แนบ) → ยืนยัน",
       "กด เปิดการ์ดของ Player 1 → ดูกล่อง VIRUS ที่รอผล → จบตา → เปิดของ Player 2",
     ],
     expect: [
-      "ข้อ 1: เปิด Player 1 (Walk) Robo ไป แถว 5 · คอลัมน์ 4 กล่อง VIRUS ที่รอผล มี ขาหัก จาก Player 1 และ Virus กองทิ้ง 1 ใบ",
-      'ข้อ 2: เปิด Player 2 (Walk++ ปกติเดิน 3) ผลบอก "Virus ที่ทำงานกับ Movement นี้: ขาหัก (จาก Player 1) ลดระยะเดิน 1 ช่อง → ปรับเป็น เดิน 2 ช่อง" Robo ไป แถว 5 · คอลัมน์ 6',
+      "ข้อ 1: เปิด Player 1 (Walk) Robo ไป แถว 5 · คอลัมน์ 6 และกล่อง VIRUS ที่รอผล มี \"น็อตหลุด · จาก Player 1 · Movement ใบถัดไปทำ Virus → Movement\"",
+      "ข้อ 2: เปิด Player 2 ผลขึ้นต้นด้วย น็อตหลุด (จาก Player 1) ลำดับเปลี่ยนเป็น Virus → Movement ตามด้วย ซ่อมได้ใช่ไหม? ซ่อม The Booster ที่ แถว 5 · คอลัมน์ 6 (ตัวนับชำรุด 1 → 0) ได้บัพ +1 ก้าว แล้วจึงเป็น Walk เดิน 2 ช่อง",
+      "ข้อ 3: Robo ไป แถว 5 · คอลัมน์ 8 และมีบัพ Booster +1 ติดอยู่ (ถ้าเปิดของ Player 3 ต่อ Walk จะเดิน 2 ช่องจนตกกระดาน เกิด Crash 1 / 3 และ Robo กลับ Starting Point ซึ่งเป็นผลของบัพ ไม่ใช่ความผิดพลาด)",
     ],
   },
   {
-    id: "program-crash",
-    title: "3. Crash กลางรอบ: ใบที่วางไว้ของคนที่ถูกข้ามกลับกองทิ้ง",
+    id: "bolt-blocked",
+    title: "2. น็อตหลุดถูกแอนตี้ไวรัสกัน ลำดับไม่เปลี่ยน",
     summary:
-      "Robo อยู่ติดขอบขวา: Player 1 วาง Walk++ จะเดินตกกระดาน Player 2 กับ 3 ถูกข้าม (ใช้ผู้เล่น 3 คนแรก)",
+      "Player 1 แนบแอนตี้ไวรัส / Player 2 แนบน็อตหลุด (ถูกกัน) / Player 3 แนบ ซ่อมได้ใช่ไหม? : ลำดับเป็นปกติ ไม่ได้บัพ (ใช้ผู้เล่น 3 คนแรก)",
     playerCount: 3,
     boardSize: 9,
-    robo: { row: 4, col: 7, facing: "RIGHT" },
-    obstacles: [],
+    robo: { row: 4, col: 4, facing: "RIGHT" },
+    obstacles: [{ typeId: "booster", row: 4, col: 6, damagedTurns: 1 }],
     cards: {
-      hands: [
-        ["walk-plus-plus", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-        ["walk", "walk", "walk", "walk"],
-      ],
-      drawPile: [
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-        "walk",
-      ],
+      hands: [["walk", "walk", "walk", "walk"], ["walk", "walk", "walk", "walk"], ["walk", "walk", "walk", "walk"]],
+      drawPile: ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"],
       discardPile: [],
     },
     virus: {
-      hands: [
-        ["broken-leg", "anti-virus"],
-        ["broken-leg", "anti-virus"],
-        ["broken-leg", "anti-virus"],
-      ],
+      hands: [["anti-virus", "broken-leg"], ["loose-bolt", "broken-leg"], ["repair-yes", "broken-leg"]],
       drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg"],
       discardPile: [],
     },
     steps: [
-      "Player 1: เลือก Walk++ → ยืนยัน (ไม่แนบ)",
-      "Player 2: เลือก Walk และแนบ ขาหัก → ยืนยัน",
-      "Player 3: เลือก Walk → ยืนยัน",
-      "กด เปิดการ์ดของ Player 1 → ดูผล → กด จบรอบ · ข้ามผู้เล่นที่เหลือ",
+      "Player 1: Walk แนบ แอนตี้ไวรัส → ยืนยัน / Player 2: Walk แนบ น็อตหลุด → ยืนยัน / Player 3: Walk แนบ ซ่อมได้ใช่ไหม? → ยืนยัน",
+      "กด เปิดการ์ดของ Player 1 → จบตา → เปิดของ Player 2 (ดูว่าน็อตหลุดถูกกัน) → จบตา → เปิดของ Player 3",
     ],
     expect: [
-      "ข้อ 1: เปิด Player 1 (Walk++) เดินได้ 1 ช่องแล้วตกแมพ Crash 1 / 3 Robo กลับ Starting Point (แถว 5 · คอลัมน์ 5) ปุ่มเป็น จบรอบ · ข้ามผู้เล่นที่เหลือ",
-      'ข้อ 2: กดจบรอบ ขึ้นหน้าส่งอุปกรณ์ "PROGRAM · วางการ์ดคว่ำ 1/3" มีบรรทัด รอบที่แล้ว: Crash! ... ข้ามผู้เล่น: Player 2, Player 3 / ใบที่ผู้เล่นที่ถูกข้ามวางไว้ กลับกองทิ้ง',
-      "ข้อ 3: กดเริ่มวางการ์ดของรอบใหม่ Movement กองทิ้ง 3 ใบ (ใบที่วางของทั้ง 3 คน) Virus กองทิ้ง 1 ใบ (ขาหักที่ Player 2 แนบไว้) และ Player 1 มี Movement 3 ใบ",
+      "ข้อ 1: เปิด Player 2 ผลบอกว่า Virus ที่แนบ น็อตหลุด ถูกยกเลิกโดย แอนตี้ไวรัส (จาก Player 1) → ไม่ทำงาน กล่อง VIRUS ที่รอผลขึ้น ไม่มี และ Robo ไป แถว 5 · คอลัมน์ 7",
+      "ข้อ 2: เปิด Player 3 ผลมีแค่ ซ่อมได้ใช่ไหม? ไม่มี Obstacle ที่เป็นเป้าหมาย ไม่เกิดอะไร (ไม่มีข้อความน็อตหลุด) Robo ไป แถว 5 · คอลัมน์ 8 ไม่ได้บัพ และปุ่มเป็น จบรอบ · เริ่มรอบใหม่",
+    ],
+  },
+  {
+    id: "bolt-hole",
+    title: "3. ซ่อม Hole ก่อนเดิน ต้องเลือกปลายทางก่อน Movement จึงเดิน",
+    summary:
+      "Robo ยืนบน Hole ชำรุด (มี Hole อื่น 2 อัน): น็อตหลุด + ซ่อมได้ใช่ไหม? ทำให้ต้องเลือกปลายทางก่อน แล้ว Movement ค่อยเดินต่อ (ใช้ผู้เล่น 3 คนแรก)",
+    playerCount: 3,
+    boardSize: 9,
+    robo: { row: 4, col: 4, facing: "RIGHT" },
+    obstacles: [
+      { typeId: "hole", row: 4, col: 5, damagedTurns: 1 },
+      { typeId: "hole", row: 1, col: 1 },
+      { typeId: "hole", row: 7, col: 7 },
+    ],
+    cards: {
+      hands: [["walk", "walk", "walk", "walk"], ["walk", "walk", "walk", "walk"], ["walk", "walk", "walk", "walk"]],
+      drawPile: ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"],
+      discardPile: [],
+    },
+    virus: {
+      hands: [["loose-bolt", "anti-virus"], ["repair-yes", "broken-leg"], ["broken-leg", "anti-virus"]],
+      drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg"],
+      discardPile: [],
+    },
+    steps: [
+      "Player 1: Walk แนบ น็อตหลุด → ยืนยัน / Player 2: Walk แนบ ซ่อมได้ใช่ไหม? → ยืนยัน / Player 3: Walk → ยืนยัน",
+      "กด เปิดการ์ดของ Player 1 → จบตา → เปิดของ Player 2 → เลือกปลายทาง Hole ที่ แถว 2 · คอลัมน์ 2",
+    ],
+    expect: [
+      "ข้อ 1: เปิด Player 2 Robo ยังอยู่ที่ แถว 5 · คอลัมน์ 6 (ยังไม่เดิน) มีให้เลือกปลายทาง แถว 2 · คอลัมน์ 2 กับ แถว 8 · คอลัมน์ 8 มีบรรทัด น็อตหลุด: Virus ทำงานก่อน Movement ใบนี้ยังไม่ได้เดิน... และปุ่มจบตาเป็น เลือกปลายทาง Hole ก่อนจบตา (กดไม่ได้)",
+      "ข้อ 2: เลือก แถว 2 · คอลัมน์ 2 แล้ว Robo ไป แถว 2 · คอลัมน์ 3 (วาร์ปแล้วเดิน Walk 1 ช่อง) ผลเล่าเรื่อง น็อตหลุด → ซ่อม Hole → วาร์ป ก่อนแล้วค่อย Walk และปุ่มจบตากดได้",
     ],
   },
 ];

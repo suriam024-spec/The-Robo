@@ -42,6 +42,8 @@ export function describeCell(row, col) {
 // ถ้ามี Magnet ทำงาน (magnetEvents) จะต่อท้ายว่าดึง Robo จากไหนไปไหน / หักล้างกัน / Robo หยุดบนช่อง Magnet และ Magnet ชำรุดกี่อัน
 // ถ้า Movement นี้ถูก Virus ปรับ (lastMove.viruses) จะขึ้นต้นด้วยบอกว่า Virus อะไรทำงาน และปรับเป็นอะไร (M4.3)
 // ถ้า Movement ถูกยกเลิกทั้งใบ (lastMove.cancelled — โคตรไวรัส/โคตรไวรัส+) จะบอกว่าไม่ได้ใช้งานและ Robo อยู่ที่เดิม
+// M5.2 น็อตหลุด: Virus ในคิวที่ effect = "reorder" บอกว่าลำดับเปลี่ยนเป็น Virus → Movement (ลำดับเปลี่ยนจริงเมื่อ changed) ถ้าเปลี่ยนจริง
+//   ผลของ Virus ที่ทำงานทันทีจะถูกเล่าก่อนผลการเดิน / ถ้า Virus ทำให้ต้องเลือก Hole ก่อน Movement (movementDeferred) จะบอกว่า Movement ยังไม่เดิน
 // ถ้า Virus ที่ผู้เล่นแนบถูกยกเลิก (lastMove.attached) จะต่อท้ายว่าถูกอะไรยกเลิก
 // M4.3 กลุ่ม 3: ถ้ามีผล Virus ซ่อม/ทำให้ชำรุด Obstacle (lastMove.virusResult) จะต่อท้ายว่า Obstacle ตัวไหนเปลี่ยนตัวนับจากเท่าไรเป็นเท่าไร และผลที่ทำงานทันที
 //   ถ้าผลของ Virus ยังรอการเลือกปลายทาง Hole (lastMove.virusDeferred) จะบอกว่า Virus ใบไหนรออยู่
@@ -56,14 +58,22 @@ export function describeLastMove(lastMove) {
     springCount > 0
       ? ` · Spring ทำงาน ${springCount} อัน ถอย/ดีด Robo รวม ${lastMove.retreatSteps} ช่อง (Spring ชำรุด ${springCount} อัน)`
       : "";
+  // น็อตหลุดที่ทำให้ลำดับเปลี่ยนจริง: เล่าผลของ Virus ก่อนผลการเดิน
+  const virusFirst = (lastMove.viruses ?? []).some(
+    (item) => item.effect === "reorder" && item.changed,
+  );
+  const virusFirstText = virusFirst
+    ? `${describeObstacleVirus(lastMove).replace(/^ · /, "")} · `
+    : "";
   return (
     describeViruses(lastMove) +
+    virusFirstText +
     describeOutcome(lastMove) +
     oilText +
     springText +
     describeBoost(lastMove) +
     describeMagnet(lastMove.magnetEvents) +
-    describeObstacleVirus(lastMove) +
+    (virusFirst ? "" : describeObstacleVirus(lastMove)) +
     describeBoostTotal(lastMove) +
     describeCardReport(lastMove) +
     describeForcedEnd(lastMove) +
@@ -81,7 +91,9 @@ function boostPart(fields) {
 function describeBoost(lastMove) {
   const parts = [];
   if (lastMove.boostApplied > 0) {
-    parts.push(`บัพ Booster +${lastMove.boostApplied} ก้าวถูกบวกเข้าการ์ดใบนี้`);
+    parts.push(
+      `บัพ Booster +${lastMove.boostApplied} ก้าวถูกบวกเข้าการ์ดใบนี้`,
+    );
   }
   const gained = boostPart(lastMove);
   if (gained) parts.push(gained);
@@ -90,7 +102,9 @@ function describeBoost(lastMove) {
 
 // Crash บังคับจบรอบ (M4.4c)
 function describeForcedEnd(lastMove) {
-  return lastMove.roundForcedEnd ? " · Crash! รอบนี้จบทันที ผู้เล่นที่เหลือข้ามตา (กด จบรอบ เพื่อไปรอบถัดไป)" : "";
+  return lastMove.roundForcedEnd
+    ? " · Crash! รอบนี้จบทันที ผู้เล่นที่เหลือข้ามตา (กด จบรอบ เพื่อไปรอบถัดไป)"
+    : "";
 }
 
 // ผลของ Obstacle ที่ผูกการ์ด (M4.4b) ตามลำดับที่เกิด — บอกแค่จำนวน ไม่บอกว่าการ์ดใบไหน (มือยังเป็นความลับ)
@@ -135,14 +149,25 @@ function describeViruses(lastMove) {
   if (viruses.length === 0) return "";
 
   const items = viruses.map((virus) => {
+    if (virus.effect === "reorder") {
+      const note = virus.changed
+        ? "ลำดับเปลี่ยนเป็น Virus → Movement: Virus ที่แนบมากับใบนี้ทำงานก่อนเดิน"
+        : "ไม่มีผลกับใบนี้ (ไม่มี Virus ที่มีผลทันทีให้ทำก่อนเดิน)";
+      return `${virus.label} (จาก ${virus.ownerName}) ${note}`;
+    }
     let effect = virus.changed
       ? (VIRUS_EFFECT_TEXT[virus.typeId] ?? "ทำงาน")
       : "ไม่มีผล";
-    if (virus.effect === "overridden") effect = "ไม่มีผล (Movement ถูกยกเลิกอยู่แล้ว)";
+    if (virus.effect === "overridden")
+      effect = "ไม่มีผล (Movement ถูกยกเลิกอยู่แล้ว)";
     return `${virus.label} (จาก ${virus.ownerName}) ${effect}`;
   });
   if (lastMove.cancelled) {
     return `Virus ที่ทำงานกับ Movement นี้: ${items.join(" · ")} → Movement ถูกยกเลิก (ไม่หันและไม่เดิน) · `;
+  }
+  if (viruses.every((virus) => virus.effect === "reorder")) {
+    // มีแต่น็อตหลุด: ไม่ได้ปรับคำสั่งเดิน จึงไม่ต้องบอกว่าปรับเป็นอะไร
+    return `Virus ที่ทำงานกับ Movement นี้: ${items.join(" · ")} · `;
   }
   const finalText =
     describeCommand({
@@ -189,12 +214,19 @@ function describeVirusEffect(effect) {
     parts.push("Robo ตกแมพ! Crash +1 · Robo กลับ Starting Point");
   } else if (effect.destroyed) {
     const typeName = getObstacleType("destroyer")?.label ?? "Destroyer";
-    parts.push(`Robo ก้าวเข้า ${typeName} แล้วพัง! Crash +1 · Robo กลับ Starting Point · ${typeName} ชำรุด`);
+    parts.push(
+      `Robo ก้าวเข้า ${typeName} แล้วพัง! Crash +1 · Robo กลับ Starting Point · ${typeName} ชำรุด`,
+    );
   } else if (effect.returnedToStart) {
-    parts.push("Robo ก้าวเข้า Hole แต่ไม่มีปลายทางที่ใช้ได้ · Robo กลับ Starting Point (ไม่นับ Crash) · Hole ชำรุด");
+    parts.push(
+      "Robo ก้าวเข้า Hole แต่ไม่มีปลายทางที่ใช้ได้ · Robo กลับ Starting Point (ไม่นับ Crash) · Hole ชำรุด",
+    );
   } else if (effect.stoppedBy) {
-    const typeName = getObstacleType(effect.stoppedBy)?.label ?? effect.stoppedBy;
-    parts.push(`Robo ก้าวเข้า ${typeName} แล้วหยุดบนช่องนั้น · ${typeName} ชำรุด`);
+    const typeName =
+      getObstacleType(effect.stoppedBy)?.label ?? effect.stoppedBy;
+    parts.push(
+      `Robo ก้าวเข้า ${typeName} แล้วหยุดบนช่องนั้น · ${typeName} ชำรุด`,
+    );
   } else if (effect.pendingWarp) {
     parts.push("Robo ก้าวเข้า Hole · หยุดเดิน · เลือกปลายทางการวาร์ปด้านบน");
   } else if (effect.warp) {
@@ -203,18 +235,24 @@ function describeVirusEffect(effect) {
     );
   }
   if (effect.extraSteps > 0) {
-    parts.push(`ก้าวเข้า Oil ทำให้เดินเพิ่ม ${effect.extraSteps} ช่อง (Oil ชำรุด ${effect.extraSteps} อัน)`);
+    parts.push(
+      `ก้าวเข้า Oil ทำให้เดินเพิ่ม ${effect.extraSteps} ช่อง (Oil ชำรุด ${effect.extraSteps} อัน)`,
+    );
   }
   const springCount = effect.bounces?.length ?? 0;
   const boostText = boostPart(effect);
   if (boostText) parts.push(boostText);
   if (springCount > 0) {
-    parts.push(`Spring ทำงาน ${springCount} อัน ถอย/ดีด Robo รวม ${effect.retreatSteps} ช่อง (Spring ชำรุด ${springCount} อัน)`);
+    parts.push(
+      `Spring ทำงาน ${springCount} อัน ถอย/ดีด Robo รวม ${effect.retreatSteps} ช่อง (Spring ชำรุด ${springCount} อัน)`,
+    );
   }
   const magnetText = describeMagnet(effect.magnetEvents).replace(/^ · /, "");
   if (magnetText) parts.push(magnetText);
   for (const item of effect.cardEvents ?? []) {
-    parts.push(`${getObstacleType(item.typeId)?.label ?? item.typeId} ทำงาน (ผลต่อการ์ดดูต่อท้าย)`);
+    parts.push(
+      `${getObstacleType(item.typeId)?.label ?? item.typeId} ทำงาน (ผลต่อการ์ดดูต่อท้าย)`,
+    );
   }
   if (parts.length === 0) return " → ไม่มีผลที่ทำงานทันทีเพิ่ม";
   return ` → ผลที่ทำงานทันที: ${parts.join(" · ")}`;
@@ -279,6 +317,9 @@ function describeMagnet(events) {
 // ข้อความตามผลที่ทำให้การเดินจบ (ไม่รวมส่วนของ Oil)
 function describeOutcome(lastMove) {
   const facingText = getDirectionInfo(lastMove.facingAfterTurn).label;
+  if (lastMove.movementDeferred) {
+    return `${lastMove.label}: ยังไม่เดิน · รอเลือกปลายทาง Hole ของ Virus ที่ทำงานก่อน แล้ว Movement จึงจะเดินต่อ`;
+  }
   if (lastMove.cancelled) {
     return `${lastMove.label}: ใช้ไม่ได้ (ถูกยกเลิก) · Robo อยู่ที่เดิม ยังหันไปทาง${facingText}`;
   }

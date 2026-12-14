@@ -80,7 +80,9 @@ function TurnPanel({
       ? 'จะกัน Virus ใบถัดไปที่ถูกใช้ (ไม่ใช่ใบที่แนบตานี้)'
       : attachedCard.typeId === 'anti-virus-plus'
         ? 'จะกัน Virus ทุกใบที่ใช้หลังจากนี้จนจบ Turn'
-        : IMMEDIATE_VIRUS_NOTES[attachedCard.typeId]
+        : attachedCard.typeId === 'loose-bolt'
+          ? 'Movement ใบถัดไปที่ถูกเปิดจะทำ Virus → Movement (ถ้าใบนั้นแนบ Virus ซ่อม/ทำให้ชำรุด Obstacle มา มันจะทำงานก่อนเดิน)'
+          : IMMEDIATE_VIRUS_NOTES[attachedCard.typeId]
           ? `ผลเกิดทันทีหลัง Movement ตานี้: ${IMMEDIATE_VIRUS_NOTES[attachedCard.typeId]}`
           : 'ผลจะไปติด Movement ใบถัดไป (ไม่ใช่ใบที่เล่นตานี้)'
   const hasVirusPlayItems =
@@ -166,6 +168,7 @@ function TurnPanel({
                   return (
                     <li className="game-card virus-card" key={item.uid}>
                       {type ? type.label : item.typeId} · จาก {ownerName(item.ownerIndex)}
+                      {item.typeId === 'loose-bolt' ? ' · Movement ใบถัดไปทำ Virus → Movement' : ''}
                     </li>
                   )
                 })}
@@ -336,6 +339,11 @@ function TurnPanel({
                 </p>
                 {pendingWarp.source === 'virus' && (
                   <p className="warp-note">Hole นี้เกิดจากผลของ Virus ที่แนบกับ Movement ตานี้</p>
+                )}
+                {pendingWarp.thenMovement && (
+                  <p className="warp-note">
+                    น็อตหลุด: Virus ทำงานก่อน Movement ใบนี้ยังไม่ได้เดิน จะเดินต่อจากช่องที่วาร์ปไปหลังเลือกปลายทางเสร็จ
+                  </p>
                 )}
                 {lastMove?.virusDeferred && (
                   <p className="warp-note">
