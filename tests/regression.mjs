@@ -30,6 +30,10 @@
 //   10f33516d3b31d35 = หลังเพิ่ม Shuffler / Blue Screen / Support / Reset (M4.4b, OWNER อนุมัติแก้ไฟล์ล็อก): หยุดบนช่อง → รายงานเหตุการณ์การ์ด (Reset พา Robo กลับ Starting Point)
 //                      ทั้ง 4 ชนิดอยู่ในตัวสุ่ม (FROZEN_TYPES) อยู่แล้ว เทียบโค้ดก่อน/หลังกับอินพุตทั้ง 20,000 กรณีของ fuzz นี้:
 //                      7,952 กรณีที่ไม่มีชนิดใหม่บนกระดาน ผลเหมือนเดิมทุกฟิลด์ / 12,048 กรณีที่มี ต่างกัน 185 กรณี และทุกกรณีที่ต่างมีเหตุการณ์การ์ดทำงาน
+//   52bed09788aff6d5 = หลังเพิ่ม The Protect (M5.3: หยุดบนช่อง → รายงานเหตุการณ์ protect ชำรุด 3 Turn ตัวเดินไม่แตะการ์ดเอง)
+//                      เทียบโค้ดก่อน/หลังกับอินพุตทั้ง 20,000 กรณีของ fuzz นี้ (โค้ดก่อน = ถอด Protect ออกจากทะเบียน ได้รหัสเดิม 10f33516d3b31d35):
+//                      15,730 กรณีที่ไม่มี Protect บนกระดาน ผลเหมือนเดิมทุกฟิลด์ / 4,270 กรณีที่มี Protect ต่างกัน 42 กรณี (ต่างทั้งที่ไม่มี Protect = 0)
+//                      และ tests/booster.mjs (ผู้ตรวจอิสระ 40,000 กรณี + 8,000 เทิร์น) ที่เพิ่มให้นับ Protect เป็นเหตุการณ์การ์ดยืนยันผลตรงกัน
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -74,7 +78,7 @@ const FROZEN_TYPES = [
 ];
 
 // รหัสสรุปผลของโค้ดปัจจุบัน (แก้ได้เฉพาะเมื่อ OWNER อนุมัติเปลี่ยนกติกา และต้องบันทึกประวัติด้านบน)
-const GOLDEN_FUZZ = "10f33516d3b31d35";
+const GOLDEN_FUZZ = "52bed09788aff6d5";
 const FUZZ_CASES = 20000;
 
 let passed = 0;
@@ -627,7 +631,7 @@ test("Hole: Robo ยืนบน Hole แล้วสั่งเดินออ
   assert.deepEqual(r.robo, { row: 4, col: 6, facing: "RIGHT" });
 });
 
-test("ชนิดที่ยังไม่ทำ (Protect — เลื่อนไป M5) ยังไม่มีผลต่อการเดิน", () => {
+test("The Protect (M5.3): เดินผ่านกลางทางไม่ทำงาน หยุดพอดีที่ช่องสุดท้ายจึงทำงาน (ตำแหน่ง Robo ไม่ถูกแตะ)", () => {
   const others = [
     ob("a", "protect", 3, 4),
     ob("b", "protect", 2, 4),
@@ -641,6 +645,8 @@ test("ชนิดที่ยังไม่ทำ (Protect — เลื่อ
   );
   assert.deepEqual(r.robo, { row: 1, col: 4, facing: "UP" });
   assert.equal(r.stepsTaken, 3);
+  assert.deepEqual(r.cardEvents, [{ uid: "c", typeId: "protect", event: "protect" }]); // ลงพอดีที่ c เท่านั้น (a, b ที่เดินผ่านไม่ทำงาน)
+  assert.deepEqual(r.damageUids, ["c"]);
 });
 
 test("Obstacles: ตารางจำนวนต่อคน + โบนัสกระดาน", () => {
@@ -672,7 +678,7 @@ test("Obstacles: 14 ชนิด และตัวช่วยชนิด/ร�
     reset: 3,
     "blue-screen": 2,
     support: 2,
-    protect: 0, // ยังไม่ทำ (M5)
+    protect: 3, // M5.3: ตาม GDD v0.2 หัวข้อ 17
   };
   for (const [id, d] of Object.entries(durations))
     assert.equal(getDamageDuration(id), d);

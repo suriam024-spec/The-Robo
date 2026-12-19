@@ -398,6 +398,7 @@ const CARD_EVENT = {
   "blue-screen": "blue-screen",
   support: "support",
   reset: "reset",
+  protect: "protect", // M5.3
 };
 
 // จำลองการเดินทีละก้าวด้วยโค้ดที่เขียนใหม่ทั้งหมด (ไม่เรียกฟังก์ชันของเกม) ไม่รวม Magnet / กระโดด / ย้อนรอย

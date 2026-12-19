@@ -120,6 +120,9 @@ function describeCardReport(lastMove) {
     if (item.event === "support") {
       return `The Support ทำงาน: ทุกคนจั่วการ์ดเดินเพิ่ม 1 ใบ (จั่วรวม ${item.drawn} ใบ)`;
     }
+    if (item.event === "protect") {
+      return "The Protect ทำงาน: ในขั้นแลกการ์ดปลายรอบ ทุกคนเก็บการ์ดเดินจากมือไว้ได้เพิ่ม 1 ใบ (ใบที่เก็บไม่ถูกส่งต่อ)";
+    }
     return `The Reset ทำงาน: Robo กลับ Starting Point (ไม่นับ Crash) ทุกคนเติมการ์ดเดินถึง 4 ใบ (จั่วรวม ${item.movementDrawn} ใบ) และ Virus ถึง 2 ใบ (จั่วรวม ${item.virusDrawn} ใบ)`;
   });
   return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";

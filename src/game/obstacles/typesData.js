@@ -39,6 +39,8 @@ const DAMAGE_DURATIONS = {
   reset: 3,
   "blue-screen": 2,
   support: 2,
+  // M5.3: ค่าตาม GDD v0.2 หัวข้อ 17 (The Protect ชำรุด 3 Turns)
+  protect: 3,
 };
 
 export function getObstacleType(typeId) {

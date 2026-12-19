@@ -20,7 +20,7 @@ import {
 // รายชื่อชนิดใน "ตัวสุ่ม" ของ fuzz ถูกล็อกไว้ (ทุกชนิดยกเว้น Spring และ Magnet ซึ่งมีไฟล์ทดสอบของตัวเอง)
 // ชนิดที่ทำเพิ่มภายหลังไม่ต้องแก้ไฟล์นี้ เพราะไม่อยู่ในตัวสุ่ม
 // (เมื่อชนิดของการ์ดอย่าง Booster/Shuffler ฯลฯ ได้พฤติกรรมจริงใน M4/M5 จึงค่อยปรับไฟล์นี้อีกครั้ง)
-const CARD_TYPES = ["shuffler", "reset", "blue-screen", "support"];
+const CARD_TYPES = ["shuffler", "reset", "blue-screen", "support", "protect"]; // protect: ทำงานแล้วใน M5.3 (ผู้ตรวจอิสระในไฟล์นี้ไม่รู้จัก)
 const FROZEN_TYPES = [
   "wall",
   "oil",
@@ -218,7 +218,7 @@ test("Scrap ที่ชำรุด / ยืนบน Scrap แล้วเด�
   );
 });
 
-test("Hole ที่ชำรุด / ยืนบน Hole แล้วเดินออก / ชนิดที่ยังไม่ทำ (Protect — เลื่อนไป M5) → ไม่นับว่าทำงาน", () => {
+test("Hole ที่ชำรุด / ยืนบน Hole แล้วเดินออก / Protect ที่เดินผ่าน (ไม่ลงพอดี) → ไม่นับว่าทำงาน / ลงพอดีที่ใบสุดท้ายถึงนับ (M5.3)", () => {
   assert.deepEqual(
     run(right, "walk-plus", [ob("h1", "hole", 4, 5, 1), ob("h2", "hole", 0, 0)])
       .triggers,
@@ -236,7 +236,10 @@ test("Hole ที่ชำรุด / ยืนบน Hole แล้วเดิ
     ob("b", "protect", 4, 6),
     ob("c", "protect", 4, 7),
   ];
-  assert.deepEqual(run(right, "walk-plus-plus", others).triggers, []);
+  // M5.3: เดินผ่าน a, b ไม่ทำงาน ลงพอดีที่ c (4,7) จึงทำงาน 1 ครั้ง
+  assert.deepEqual(run(right, "walk-plus-plus", others).triggers, [
+    { effect: "card-event", typeId: "protect", uid: "c" },
+  ]);
 });
 
 test("ผลลัพธ์เป็นอาร์เรย์ใหม่ทุกครั้ง (ไม่ใช้ร่วมกันระหว่างคำสั่ง)", () => {

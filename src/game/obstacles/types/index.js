@@ -31,6 +31,7 @@ import { destroyerBehavior } from "./destroyer.js";
 import { boosterBehavior, boosterPlusBehavior } from "./booster.js";
 import {
   blueScreenBehavior,
+  protectBehavior,
   resetBehavior,
   shufflerBehavior,
   supportBehavior,
@@ -48,6 +49,7 @@ const BEHAVIORS = {
   "blue-screen": blueScreenBehavior,
   support: supportBehavior,
   reset: resetBehavior,
+  protect: protectBehavior,
   "booster-plus": boosterPlusBehavior,
   wall: wallBehavior,
   hole: holeBehavior,

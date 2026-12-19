@@ -17,7 +17,10 @@
 //   createProgram({ firstPlayerIndex, playerCount, step })   สร้างรอบใหม่ (ยังไม่มีใครวาง)
 //   placeProgramAction(game, { cardUid, virusUid })          ผู้เล่นคนถัดไปที่ต้องวาง วาง Movement (บังคับ) + Virus (ไม่บังคับ)
 //   revealNextAction(game, { randomFn })                     เปิดของคนถัดไป = เอาการ์ดกลับเข้ามือชั่วคราวแล้วเล่นผ่าน playCardAction
-//   finishRevealAction(game, { step, randomFn })             จบตาของคนที่เปิด: เรียก endTurnAction + ถ้ารอบจบ ทิ้งใบที่ไม่ได้เปิด / จั่วเติมทุกคน / เริ่ม Program รอบใหม่
+//   finishRevealAction(game, { step, randomFn, withExchange })  จบตาของคนที่เปิด: เรียก endTurnAction + ถ้ารอบจบ ทิ้งใบที่ไม่ได้เปิด แล้ว
+//        withExchange ไม่ใส่ (ค่าเดิม): จั่วเติมทุกคน + เริ่ม Program รอบใหม่ทันที
+//        withExchange: true (M5.3): เข้าขั้นแลกการ์ด (game.exchange, ดู exchange.js) program = null จนกว่าจะเรียก finishExchangeAction
+//   finishExchangeAction(game, { step, randomFn })           ปิดขั้นแลก (แลกเสร็จแล้ว): จั่วเติมทุกคน + เริ่ม Program รอบใหม่
 // ฟิลด์ที่ game ต้องมีเพิ่มจาก turnActions.js: program
 // หมายเหตุ: การเติมมือ/จั่ว Virus ปลายรอบ (drawEveryone) เป็นตัวแทนชั่วคราวของขั้น Draw ใน GDD หัวข้อ 25–26 จะทำเต็มใน M5.5
 
@@ -26,13 +29,19 @@ import { VIRUS_HAND_SIZE } from "../cards/virusCards.js";
 import { refillHand, topUpHand } from "../cards/deck.js";
 import { isAttachableVirus } from "../viruses/virusPlay.js";
 import { getTurnOrder } from "../players.js";
+import { createExchange, getExchangePhase } from "./exchange.js";
 import { endTurnAction, playCardAction } from "./turnActions.js";
 
 export function createProgram({ firstPlayerIndex, playerCount, step }) {
   const order = getTurnOrder(firstPlayerIndex, playerCount, step);
   return {
     order,
-    slots: order.map((playerIndex) => ({ playerIndex, movement: null, virus: null, revealed: false })),
+    slots: order.map((playerIndex) => ({
+      playerIndex,
+      movement: null,
+      virus: null,
+      revealed: false,
+    })),
     placedCount: 0,
     revealedCount: 0,
   };
@@ -47,10 +56,14 @@ export function getProgramPhase(program) {
 
 // ผู้เล่นที่ต้องวางคนถัดไป / ผู้เล่นที่ต้องเปิดคนถัดไป (null ถ้าไม่มี)
 export function nextPlacer(program) {
-  return program && program.placedCount < program.order.length ? program.order[program.placedCount] : null;
+  return program && program.placedCount < program.order.length
+    ? program.order[program.placedCount]
+    : null;
 }
 export function nextRevealer(program) {
-  return getProgramPhase(program) === "reveal" ? program.order[program.revealedCount] : null;
+  return getProgramPhase(program) === "reveal"
+    ? program.order[program.revealedCount]
+    : null;
 }
 
 // การ์ดที่วางไว้แต่ยังไม่เปิด (ใช้นับการ์ดทั้งหมด / ตรวจว่าไม่มีใบหาย)
@@ -70,11 +83,15 @@ const fail = (reason) => ({ ok: false, reason });
 
 const withoutCard = (state, playerIndex, uid) => ({
   ...state,
-  hands: state.hands.map((hand, index) => (index === playerIndex ? hand.filter((card) => card.uid !== uid) : [...hand])),
+  hands: state.hands.map((hand, index) =>
+    index === playerIndex ? hand.filter((card) => card.uid !== uid) : [...hand],
+  ),
 });
 const withCard = (state, playerIndex, card) => ({
   ...state,
-  hands: state.hands.map((hand, index) => (index === playerIndex ? [...hand, card] : [...hand])),
+  hands: state.hands.map((hand, index) =>
+    index === playerIndex ? [...hand, card] : [...hand],
+  ),
 });
 
 export function placeProgramAction(game, { cardUid, virusUid } = {}) {
@@ -94,18 +111,27 @@ export function placeProgramAction(game, { cardUid, virusUid } = {}) {
     movement = hand.find((card) => card.uid === cardUid) ?? null;
     if (!movement) return fail(cardUid == null ? "must-place" : "no-card"); // บังคับวาง Movement / ใบนี้ไม่อยู่ในมือของคนที่ถึงตา
     if (virusUid != null) {
-      virus = virusState.hands[playerIndex].find((card) => card.uid === virusUid) ?? null;
-      if (!virus || !isAttachableVirus(virus.typeId)) return fail("virus-invalid"); // ไม่อยู่ในมือ หรือเป็น Hack (แนบไม่ได้)
+      virus =
+        virusState.hands[playerIndex].find((card) => card.uid === virusUid) ??
+        null;
+      if (!virus || !isAttachableVirus(virus.typeId))
+        return fail("virus-invalid"); // ไม่อยู่ในมือ หรือเป็น Hack (แนบไม่ได้)
     }
   }
 
-  const slots = program.slots.map((slot, index) => (index === program.placedCount ? { ...slot, movement, virus } : slot));
+  const slots = program.slots.map((slot, index) =>
+    index === program.placedCount ? { ...slot, movement, virus } : slot,
+  );
   return {
     ok: true,
     patch: {
       program: { ...program, slots, placedCount: program.placedCount + 1 },
-      cardState: movement ? withoutCard(cardState, playerIndex, movement.uid) : cardState,
-      virusState: virus ? withoutCard(virusState, playerIndex, virus.uid) : virusState,
+      cardState: movement
+        ? withoutCard(cardState, playerIndex, movement.uid)
+        : cardState,
+      virusState: virus
+        ? withoutCard(virusState, playerIndex, virus.uid)
+        : virusState,
     },
   };
 }
@@ -122,7 +148,9 @@ export function revealNextAction(game, { randomFn } = {}) {
     ...program,
     revealedCount: program.revealedCount + 1,
     slots: program.slots.map((item, index) =>
-      index === program.revealedCount ? { ...item, movement: null, virus: null, revealed: true } : item,
+      index === program.revealedCount
+        ? { ...item, movement: null, virus: null, revealed: true }
+        : item,
     ),
   };
 
@@ -131,7 +159,13 @@ export function revealNextAction(game, { randomFn } = {}) {
     return {
       ok: true,
       revealed: { playerIndex, played: false },
-      patch: { program: revealedProgram, currentIndex: playerIndex, cardPlayed: true, lastMove: null, attachedVirusUid: null },
+      patch: {
+        program: revealedProgram,
+        currentIndex: playerIndex,
+        cardPlayed: true,
+        lastMove: null,
+        attachedVirusUid: null,
+      },
     };
   }
 
@@ -141,7 +175,9 @@ export function revealNextAction(game, { randomFn } = {}) {
     ...game,
     currentIndex: playerIndex,
     cardState: withCard(cardState, playerIndex, slot.movement),
-    virusState: slot.virus ? withCard(virusState, playerIndex, slot.virus) : virusState,
+    virusState: slot.virus
+      ? withCard(virusState, playerIndex, slot.virus)
+      : virusState,
     attachedVirusUid: slot.virus ? slot.virus.uid : null,
     cardPlayed: false,
   };
@@ -150,7 +186,11 @@ export function revealNextAction(game, { randomFn } = {}) {
   return {
     ok: true,
     revealed: { playerIndex, played: true },
-    patch: { ...out.patch, program: revealedProgram, currentIndex: playerIndex },
+    patch: {
+      ...out.patch,
+      program: revealedProgram,
+      currentIndex: playerIndex,
+    },
   };
 }
 
@@ -164,44 +204,109 @@ function drawEveryone(cardState, virusState, players, randomFn) {
     const refill = refillHand(cards, index, MOVEMENT_HAND_SIZE, randomFn);
     cards = refill.state;
     if (refill.refilled && refill.drawn.length > 0) {
-      events.push(`${players[index].name} มือหมด เติมมือ ${refill.drawn.length} ใบ`);
+      events.push(
+        `${players[index].name} มือหมด เติมมือ ${refill.drawn.length} ใบ`,
+      );
     }
     const topUp = topUpHand(viruses, index, VIRUS_HAND_SIZE, randomFn);
     viruses = topUp.state;
-    if (topUp.drawn.length > 0) events.push(`${players[index].name} จั่ว Virus เติมให้ครบ ${VIRUS_HAND_SIZE} ใบ (จั่ว ${topUp.drawn.length} ใบ)`);
+    if (topUp.drawn.length > 0)
+      events.push(
+        `${players[index].name} จั่ว Virus เติมให้ครบ ${VIRUS_HAND_SIZE} ใบ (จั่ว ${topUp.drawn.length} ใบ)`,
+      );
   }
   return { cardState: cards, virusState: viruses, events };
 }
 
-export function finishRevealAction(game, { step, randomFn } = {}) {
+export function finishRevealAction(
+  game,
+  { step, randomFn, withExchange = false } = {},
+) {
   const { program, cardPlayed, players, firstPlayerIndex } = game;
   if (!program) return fail("no-program");
   if (!cardPlayed || program.revealedCount === 0) return fail("not-revealed"); // ต้องเปิดการ์ดของตาตัวเองก่อนจึงจบตาได้
-  const out = endTurnAction(game, { step, randomFn });
+  // โหมดแลกการ์ด: ไม่จั่วตอนจบตา (GDD ให้จั่วหลังแลก) ไปจั่วใน finishExchangeAction
+  const out = endTurnAction(game, {
+    step,
+    randomFn,
+    drawAfterTurn: !withExchange,
+  });
   if (!out.ok) return fail("turn-busy"); // ยังรอเลือก Hole
   const { decision } = out;
   const patch = { ...out.patch };
 
   if (decision.roundEnds) {
     // ใบที่วางไว้ของผู้เล่นที่ถูกข้าม (Crash บังคับจบรอบ) กลับกองทิ้ง ทั้ง Movement และ Virus ที่แนบ
-    const left = programCards({ ...program, slots: program.slots.slice(program.revealedCount) });
+    const left = programCards({
+      ...program,
+      slots: program.slots.slice(program.revealedCount),
+    });
     let cardState = patch.cardState ?? game.cardState;
     let virusState = patch.virusState ?? game.virusState;
     const events = [];
     if (left.movement.length > 0 || left.virus.length > 0) {
-      cardState = { ...cardState, discardPile: [...cardState.discardPile, ...left.movement] };
-      virusState = { ...virusState, discardPile: [...virusState.discardPile, ...left.virus] };
+      cardState = {
+        ...cardState,
+        discardPile: [...cardState.discardPile, ...left.movement],
+      };
+      virusState = {
+        ...virusState,
+        discardPile: [...virusState.discardPile, ...left.virus],
+      };
       events.push("ใบที่ผู้เล่นที่ถูกข้ามวางไว้ กลับกองทิ้ง");
     }
-    const drawn = drawEveryone(cardState, virusState, players, randomFn);
-    patch.cardState = drawn.cardState;
-    patch.virusState = drawn.virusState;
-    events.push(...drawn.events);
-    if (events.length > 0) patch.cardLog = [patch.cardLog, ...events].filter(Boolean).join(" / ");
-    // รอบใหม่: เริ่ม Program ใหม่ที่ผู้เล่นคนแรก
-    patch.program = createProgram({ firstPlayerIndex, playerCount: players.length, step });
+    patch.cardState = cardState;
+    patch.virusState = virusState;
+    if (withExchange) {
+      // M5.3: เข้าขั้นแลกการ์ด (ยังไม่จั่ว ยังไม่เริ่มรอบใหม่) The Protect ที่ทำงานในรอบนี้กำหนดจำนวนใบที่ทุกคนเก็บได้
+      if (events.length > 0)
+        patch.cardLog = [patch.cardLog, ...events].filter(Boolean).join(" / ");
+      patch.exchange = createExchange({
+        firstPlayerIndex,
+        playerCount: players.length,
+        step,
+        protectCount: game.protectCount ?? 0,
+      });
+      patch.program = null;
+    } else {
+      const drawn = drawEveryone(cardState, virusState, players, randomFn);
+      patch.cardState = drawn.cardState;
+      patch.virusState = drawn.virusState;
+      events.push(...drawn.events);
+      if (events.length > 0)
+        patch.cardLog = [patch.cardLog, ...events].filter(Boolean).join(" / ");
+      // รอบใหม่: เริ่ม Program ใหม่ที่ผู้เล่นคนแรก
+      patch.program = createProgram({
+        firstPlayerIndex,
+        playerCount: players.length,
+        step,
+      });
+    }
+    patch.protectCount = 0; // นับ Protect ใหม่ทุกรอบ
   } else {
     patch.program = program;
   }
   return { ok: true, patch, decision };
+}
+
+// M5.3: ปิดขั้นแลกการ์ด (ต้องแลกเสร็จแล้ว) → ขั้นจั่ว (ตัวแทนย่อ: มือ Movement ว่างจั่ว 4 / Virus ครบ 2) → เริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก
+export function finishExchangeAction(game, { step, randomFn } = {}) {
+  const { exchange, cardState, virusState, players, firstPlayerIndex } = game;
+  if (!exchange || !cardState || !virusState) return fail("no-exchange");
+  if (getExchangePhase(exchange) !== "done") return fail("not-exchanged");
+  const drawn = drawEveryone(cardState, virusState, players, randomFn);
+  return {
+    ok: true,
+    patch: {
+      cardState: drawn.cardState,
+      virusState: drawn.virusState,
+      exchange: null,
+      program: createProgram({
+        firstPlayerIndex,
+        playerCount: players.length,
+        step,
+      }),
+      cardLog: [game.cardLog, ...drawn.events].filter(Boolean).join(" / "),
+    },
+  };
 }

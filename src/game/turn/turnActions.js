@@ -7,6 +7,7 @@
 //   (endTurnAction คืน decision เพิ่มด้วย) ไม่แก้ game เดิม randomFn คืนค่า [0, 1) ฉีดเข้าได้เพื่อทดสอบ (ค่าเริ่มต้น Math.random)
 // game ที่ต้องมี: robo, crashCount, placedObstacles, boardSize, players, currentIndex, firstPlayerIndex, cardState, virusState,
 //   virusPlay, attachedVirusUid, pendingWarp, deferredVirus, boostBuff, roundForcedEnd, cardPlayed, lastMove
+//   (M5.3) protectCount = จำนวนครั้งที่ The Protect ทำงานในรอบนี้ (ไม่มี = 0)
 // หมายเหตุ: ฟิลด์ที่เกี่ยวกับหน้าจอล้วน ๆ (turnActive, handOpen, phase, hidePrivateInfo) ยังอยู่ใน App.jsx
 
 import { finishHoleWarp } from "../movement/movement.js";
@@ -147,6 +148,13 @@ export function summarizeVirus(virus, ownerName) {
   };
 }
 
+// M5.3: นับจำนวนครั้งที่ The Protect ทำงานจากรายงานเหตุการณ์การ์ด (ใช้เป็นจำนวนใบที่ทุกคนเก็บได้ในขั้นแลกการ์ด)
+function withProtect(patch, game, report) {
+  const count = report.filter((item) => item.event === "protect").length;
+  if (count > 0) patch.protectCount = (game.protectCount ?? 0) + count;
+  return patch;
+}
+
 export function playCardAction(game, { cardUid, randomFn } = {}) {
   const {
     cardState,
@@ -283,6 +291,7 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
   if (result.crashes > 0) patch.crashCount = crashCount + result.crashes;
   // Crash ทุกแบบ (ตกแมพ / Destroyer / Crash จาก Virus) บังคับจบรอบ เมื่อผู้เล่นกดจบตา (M4.4c)
   if (crashEndsRound(result.crashes)) patch.roundForcedEnd = true;
+  withProtect(patch, game, cardEffects.report);
   return { ok: true, patch };
 }
 
@@ -368,6 +377,7 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
     };
     if (ran.crashes > 0) patch.crashCount = crashCount + ran.crashes;
     if (crashEndsRound(ran.crashes)) patch.roundForcedEnd = true;
+    withProtect(patch, game, cardEffects.report);
     return { ok: true, patch };
   }
 
@@ -443,6 +453,7 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
     };
     if (ran.crashes > 0) patch.crashCount = crashCount + ran.crashes;
     if (crashEndsRound(ran.crashes)) patch.roundForcedEnd = true;
+    withProtect(patch, game, cardEffects.report);
     return { ok: true, patch };
   }
 
@@ -462,7 +473,12 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
   };
 }
 
-export function endTurnAction(game, { step, randomFn } = {}) {
+// drawAfterTurn (M5.3): true (ค่าเดิม) = เติมมือ/จั่ว Virus ให้ผู้เล่นที่จบตาทันที (ตัวแทนชั่วคราว) / false = ไม่จั่วตอนจบตา
+// ขั้นแลกการ์ด (finishRevealAction withExchange) ใช้ false เพราะ GDD ให้จั่วหลังแลก (finishExchangeAction)
+export function endTurnAction(
+  game,
+  { step, randomFn, drawAfterTurn = true } = {},
+) {
   const {
     pendingWarp,
     cardState,
@@ -480,7 +496,7 @@ export function endTurnAction(game, { step, randomFn } = {}) {
   // เติมมือเมื่อมือหมด (ตัวแทนชั่วคราวของขั้น Draw/Refill ใน GDD หัวข้อ 26 จะย้ายไปผูกระบบรอบจริงใน M5)
   // และจั่ว Virus ให้ครบ 2 ใบ (ตัวแทนชั่วคราวของ Virus Draw ใน GDD หัวข้อ 25 จะย้ายไป M5 เช่นกัน — V3)
   const events = [];
-  if (cardState) {
+  if (cardState && drawAfterTurn) {
     const refill = refillHand(
       cardState,
       currentIndex,
@@ -494,7 +510,7 @@ export function endTurnAction(game, { step, randomFn } = {}) {
       );
     }
   }
-  if (virusState) {
+  if (virusState && drawAfterTurn) {
     const topUp = topUpHand(
       virusState,
       currentIndex,
