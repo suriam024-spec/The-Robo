@@ -5,8 +5,10 @@
 //   · แลกทุกรอบ หลังเปิดการ์ดครบ (รวมรอบที่จบเพราะ Crash) ก่อนขั้นจั่ว: Exchange → (Hack M5.4) → Draw
 //   · แต่ละคนส่ง "Movement ที่เหลือในมือทั้งหมด" ให้ผู้เล่นข้างเคียงตามทิศแลก = ตรงข้ามทิศการเล่น แล้วรับของอีกฝั่งมาแทน (2 คน = สลับมือกัน)
 //     ตัวอย่าง 3 คน เล่นวนขวา A→B→C: A ส่งให้ C, B ส่งให้ A, C ส่งให้ B / ใบที่วางคว่ำและเปิดไปแล้วไม่เกี่ยว (ไปกองทิ้งแล้ว)
-//   · The Protect: ทุกครั้งที่ Protect ทำงานในรอบ (protectCount) ทุกคนเลือกเก็บ Movement จากมือไว้ได้ 1 ใบ ใบที่เก็บไม่ถูกส่งต่อ
-//     (เก็บน้อยกว่าหรือไม่เก็บก็ได้ เก็บเกินจำนวนมือที่มีไม่ได้) เลือกทีละคนตามลำดับตาของรอบ (ผู้เล่นคนแรกก่อน) เพราะเป็นข้อมูลลับ
+//   · The Protect: ทุกครั้งที่ Protect ทำงานในรอบ (protectCount) ทุกคนเก็บ Movement จากมือไว้ได้ 1 ใบ ใบที่เก็บไม่ถูกส่งต่อ
+//     (แก้ตอน M5.3 ชุด B ตามที่ OWNER ยืนยัน) ต้องเก็บให้ครบสิทธิ์พอดี = min(สิทธิ์, จำนวนใบในมือ) ไม่เก็บหรือเก็บน้อยกว่านี้ไม่ได้
+//     เพื่อให้จำนวนการ์ดในมือของทุกคนเท่ากัน / ผู้เล่นที่มือว่างถูกข้ามขั้นเลือกเก็บอัตโนมัติ
+//     เลือกทีละคนตามลำดับตาของรอบ (ผู้เล่นคนแรกก่อน) เพราะเป็นข้อมูลลับ
 //   · ใบที่ได้รับเข้ามือต่อท้ายใบที่เก็บไว้ จำนวนใบในมือแต่ละคนจึงเปลี่ยนได้ ไม่มีการจั่วในขั้นนี้ (ขั้น Draw ทำทีหลัง)
 //   · Virus ไม่ถูกแลก (Hack ใน M5.4 เป็นอีกขั้น)
 //
@@ -15,11 +17,13 @@
 //   report (หลังแลกเสร็จ) = { recipients, sent, kept, received } ต่อผู้เล่น (ตามเลข index) ไม่บอกชื่อการ์ด
 //
 // ฟังก์ชัน (คืน { ok: false, reason } หรือ { ok: true, patch } ไม่แก้ game เดิม)
-//   createExchange({ firstPlayerIndex, playerCount, step, protectCount })
+//   createExchange({ firstPlayerIndex, playerCount, step, protectCount, hands })  (hands = มือ Movement ของทุกคน ถ้าใส่ จะข้ามผู้เล่นที่มือว่างตั้งแต่ต้น)
 //   getExchangeRecipient(playerIndex, playerCount, step)
+//   getKeepQuota(exchange, handLength)  จำนวนใบที่ต้องเก็บ = min(keepLimit, handLength)
 //   getExchangePhase(exchange)  'keeping' | 'ready' | 'done' | null
 //   nextKeeper(exchange)        ผู้เล่นที่ต้องเลือกเก็บคนถัดไป (null ถ้าไม่มี)
-//   keepCardsAction(game, { cardUids })   ผู้เล่นคนถัดไปเลือกเก็บ (ว่าง = ไม่เก็บ)
+//   keepCardsAction(game, { cardUids })   ผู้เล่นคนถัดไปเลือกเก็บ (ต้องพอดี min(สิทธิ์, ใบในมือ) ใบ: น้อยไป = too-few / มากไป = too-many)
+//                                         เลือกเสร็จแล้วข้ามผู้เล่นคนถัดไปที่มือว่างให้อัตโนมัติ (ไม่ต้องกดอะไร)
 //   performExchangeAction(game)           ส่งต่อมือทั้งหมด (ต้องผ่านขั้นเลือกเก็บครบทุกคนก่อน ถ้ามี Protect)
 // การปิดขั้นแลก (จั่ว + เริ่ม Program รอบใหม่) อยู่ที่ finishExchangeAction ใน programPhase.js (กัน import วน)
 
@@ -32,14 +36,33 @@ export function getExchangeRecipient(playerIndex, playerCount, step) {
   return (((playerIndex - step) % playerCount) + playerCount) % playerCount;
 }
 
+// จำนวนใบที่ผู้เล่นต้องเก็บ (ต้องเก็บให้ครบสิทธิ์เสมอ ข้ามได้เฉพาะเมื่อมือว่าง = 0)
+export function getKeepQuota(exchange, handLength) {
+  return Math.min(Math.max(0, exchange.keepLimit), handLength);
+}
+
+// ข้ามผู้เล่นคนถัดไปที่มือว่าง (ไม่มีอะไรให้เก็บ) ไปเรื่อย ๆ จนเจอคนที่ต้องเลือกจริงหรือครบทุกคน
+function skipEmptyKeepers(exchange, hands) {
+  let current = exchange;
+  while (
+    current.keepLimit > 0 &&
+    current.decidedCount < current.order.length &&
+    hands[current.order[current.decidedCount]].length === 0
+  ) {
+    current = { ...current, decidedCount: current.decidedCount + 1 };
+  }
+  return current;
+}
+
 export function createExchange({
   firstPlayerIndex,
   playerCount,
   step,
   protectCount = 0,
+  hands = null,
 }) {
   const order = getTurnOrder(firstPlayerIndex, playerCount, step);
-  return {
+  const exchange = {
     order,
     step,
     keepLimit: Math.max(0, protectCount),
@@ -48,6 +71,7 @@ export function createExchange({
     done: false,
     report: null,
   };
+  return hands ? skipEmptyKeepers(exchange, hands) : exchange;
 }
 
 export function getExchangePhase(exchange) {
@@ -70,21 +94,22 @@ export function keepCardsAction(game, { cardUids = [] } = {}) {
   if (getExchangePhase(exchange) !== "keeping") return fail("not-keeping");
   const playerIndex = exchange.order[exchange.decidedCount];
   const hand = cardState.hands[playerIndex];
+  const quota = getKeepQuota(exchange, hand.length);
   if (new Set(cardUids).size !== cardUids.length) return fail("duplicate");
-  if (cardUids.length > exchange.keepLimit) return fail("too-many");
+  if (cardUids.length > quota) return fail("too-many");
   if (cardUids.some((uid) => !hand.some((card) => card.uid === uid)))
     return fail("not-in-hand");
+  if (cardUids.length < quota) return fail("too-few"); // ต้องเก็บให้ครบสิทธิ์
+  const decided = {
+    ...exchange,
+    keeps: exchange.keeps.map((list, index) =>
+      index === exchange.decidedCount ? [...cardUids] : list,
+    ),
+    decidedCount: exchange.decidedCount + 1,
+  };
   return {
     ok: true,
-    patch: {
-      exchange: {
-        ...exchange,
-        keeps: exchange.keeps.map((list, index) =>
-          index === exchange.decidedCount ? [...cardUids] : list,
-        ),
-        decidedCount: exchange.decidedCount + 1,
-      },
-    },
+    patch: { exchange: skipEmptyKeepers(decided, cardState.hands) },
   };
 }
 

@@ -1,6 +1,7 @@
 // tests/exchange.mjs — ขั้นแลกการ์ด (Exchange) + The Protect (M5.3 ชุด A) (รันด้วย: node tests/exchange.mjs)
 // กติกา (OWNER): ปลายทุกรอบ (รวมรอบที่จบเพราะ Crash) แต่ละคนส่ง Movement ที่เหลือในมือทั้งหมดให้ผู้เล่นข้างเคียง ทิศตรงข้ามกับทิศการเล่น
 //   The Protect: ทุกครั้งที่ทำงานในรอบ ทุกคนเก็บ Movement ไว้ได้เพิ่ม 1 ใบ (เลือกลับทีละคนตามลำดับตา) ใบที่เก็บไม่ถูกแลก
+//   (ชุด B: OWNER ยืนยันให้ "ต้องเก็บให้ครบสิทธิ์" = min(สิทธิ์, ใบในมือ) เก็บน้อยกว่าไม่ได้ ข้ามได้เฉพาะมือว่าง เพื่อให้มือทุกคนเท่ากัน)
 //   ลำดับขั้นปลายรอบ: เปิดครบ → แลก → จั่ว (มือ Movement ว่างจั่ว 4 / Virus ครบ 2) → Program รอบใหม่
 // โค้ดอยู่ที่ src/game/turn/exchange.js + programPhase.js (finishRevealAction withExchange / finishExchangeAction) + obstacles/types/cardObstacles.js
 
@@ -15,6 +16,7 @@ import {
   createExchange,
   getExchangePhase,
   getExchangeRecipient,
+  getKeepQuota,
   keepCardsAction,
   nextKeeper,
   performExchangeAction,
@@ -251,7 +253,7 @@ test("2 คน: สลับมือกัน / มือว่างของ�
 
 console.log("ส่วนที่ 2: เลือกเก็บด้วย The Protect");
 
-test("เลือกเก็บทีละคนตามลำดับตา: ใบที่เก็บไม่ถูกส่ง ใบที่ได้รับต่อท้ายใบที่เก็บไว้ / เก็บ 0 ใบก็ได้", () => {
+test("เลือกเก็บทีละคนตามลำดับตา: ใบที่เก็บไม่ถูกส่ง ใบที่ได้รับต่อท้ายใบที่เก็บไว้ / ทุกคนต้องเก็บ 1 ใบ", () => {
   let g = exchangeGame({
     hands: [
       ["walk", "turn-left", "turn-around"],
@@ -264,23 +266,23 @@ test("เลือกเก็บทีละคนตามลำดับต�
   assert.equal(nextKeeper(g.exchange), 1); // ผู้เล่นคนแรกของรอบ (index 1) เลือกก่อน
   g = apply(g, keepCardsAction(g, { cardUids: ["m1_1"] }).patch);
   assert.equal(nextKeeper(g.exchange), 2);
-  g = apply(g, keepCardsAction(g, { cardUids: [] }).patch); // ไม่เก็บ
+  g = apply(g, keepCardsAction(g, { cardUids: ["m2_0"] }).patch); // C มี 1 ใบ ต้องเก็บใบนั้น
   assert.equal(nextKeeper(g.exchange), 0);
   g = apply(g, keepCardsAction(g, { cardUids: ["m0_2"] }).patch);
   assert.equal(nextKeeper(g.exchange), null);
   assert.equal(getExchangePhase(g.exchange), "ready");
   const n = apply(g, performExchangeAction(g).patch);
-  // ผู้รับ (วนขวา): 0→2, 1→0, 2→1 : A เก็บ m0_2 รับ m1_0 / B เก็บ m1_1 รับ m2_0 / C รับ m0_0 m0_1
+  // ผู้รับ (วนขวา): 0→2, 1→0, 2→1 : A เก็บ m0_2 รับ m1_0 / B เก็บ m1_1 (C เก็บใบเดียวของตัวเองจึงไม่ส่งอะไรให้ B) / C เก็บ m2_0 รับ m0_0 m0_1
   assert.deepEqual(handsOf(n), [
     ["m0_2", "m1_0"],
-    ["m1_1", "m2_0"],
-    ["m0_0", "m0_1"],
+    ["m1_1"],
+    ["m2_0", "m0_0", "m0_1"],
   ]);
-  assert.deepEqual(n.exchange.report.kept, [1, 1, 0]);
-  assert.match(n.cardLog, /The Protect: เก็บไว้ 2 ใบ/);
+  assert.deepEqual(n.exchange.report.kept, [1, 1, 1]);
+  assert.match(n.cardLog, /The Protect: เก็บไว้ 3 ใบ/);
 });
 
-test("Protect หลายครั้งในรอบ (keepLimit 2): เก็บได้สูงสุด 2 ใบ น้อยกว่าก็ได้", () => {
+test("Protect หลายครั้งในรอบ (keepLimit 2): ต้องเก็บ 2 ใบพอดี (เก็บ 1 ใบหรือ 3 ใบไม่ได้)", () => {
   let g = exchangeGame({
     hands: [
       ["walk", "walk", "walk"],
@@ -288,16 +290,21 @@ test("Protect หลายครั้งในรอบ (keepLimit 2): เก�
     ],
     protectCount: 2,
   });
+  assert.equal(keepCardsAction(g, { cardUids: ["m0_0"] }).reason, "too-few");
+  assert.equal(
+    keepCardsAction(g, { cardUids: ["m0_0", "m0_1", "m0_2"] }).reason,
+    "too-many",
+  );
   g = apply(g, keepCardsAction(g, { cardUids: ["m0_0", "m0_2"] }).patch);
-  g = apply(g, keepCardsAction(g, { cardUids: ["m1_1"] }).patch);
+  g = apply(g, keepCardsAction(g, { cardUids: ["m1_1", "m1_2"] }).patch);
   const n = apply(g, performExchangeAction(g).patch);
   assert.deepEqual(handsOf(n), [
-    ["m0_0", "m0_2", "m1_0", "m1_2"],
-    ["m1_1", "m0_1"],
+    ["m0_0", "m0_2", "m1_0"],
+    ["m1_1", "m1_2", "m0_1"],
   ]);
 });
 
-test("เลือกเก็บไม่ได้เมื่อ: ไม่ได้อยู่ในขั้นแลก / เก็บเกินจำนวน / ซ้ำ / ไม่ใช่การ์ดในมือตัวเอง (ของคนอื่นหรือ uid ผิด) / ไม่มี Protect / เลือกครบแล้ว", () => {
+test("เลือกเก็บไม่ได้เมื่อ: ไม่ได้อยู่ในขั้นแลก / เก็บเกินจำนวน / เก็บไม่ครบสิทธิ์ (ไม่เก็บเลย) / ซ้ำ / ไม่ใช่การ์ดในมือตัวเอง (ของคนอื่นหรือ uid ผิด) / ไม่มี Protect / เลือกครบแล้ว", () => {
   const g = exchangeGame({
     hands: [
       ["walk", "walk"],
@@ -313,6 +320,7 @@ test("เลือกเก็บไม่ได้เมื่อ: ไม่ไ
     keepCardsAction(g, { cardUids: ["m0_0", "m0_1"] }).reason,
     "too-many",
   );
+  assert.equal(keepCardsAction(g, { cardUids: [] }).reason, "too-few"); // มือไม่ว่าง ต้องเก็บ 1 ใบ
   assert.equal(
     keepCardsAction(g, { cardUids: ["m0_0", "m0_0"] }).reason,
     "duplicate",
@@ -326,9 +334,10 @@ test("เลือกเก็บไม่ได้เมื่อ: ไม่ไ
   assert.equal(keepCardsAction(none, { cardUids: [] }).reason, "not-keeping");
   const done = apply(
     g,
-    keepCardsAction(apply(g, keepCardsAction(g, { cardUids: [] }).patch), {
-      cardUids: [],
-    }).patch,
+    keepCardsAction(
+      apply(g, keepCardsAction(g, { cardUids: ["m0_0"] }).patch),
+      { cardUids: ["m1_0"] },
+    ).patch,
   );
   assert.equal(keepCardsAction(done, { cardUids: [] }).reason, "not-keeping");
 });
@@ -339,16 +348,113 @@ test("แลกไม่ได้จนกว่าจะเลือกเก�
     protectCount: 1,
   });
   assert.equal(performExchangeAction(g).reason, "keeping-first");
-  g = apply(g, keepCardsAction(g, { cardUids: [] }).patch);
+  g = apply(g, keepCardsAction(g, { cardUids: ["m0_0"] }).patch);
   assert.equal(performExchangeAction(g).reason, "keeping-first");
-  g = apply(g, keepCardsAction(g, { cardUids: [] }).patch);
-  g = apply(g, keepCardsAction(g, { cardUids: [] }).patch);
+  g = apply(g, keepCardsAction(g, { cardUids: ["m1_0"] }).patch);
+  g = apply(g, keepCardsAction(g, { cardUids: ["m2_0"] }).patch);
   const done = apply(g, performExchangeAction(g).patch);
   assert.equal(performExchangeAction(done).reason, "already-done");
   assert.equal(
     performExchangeAction({ ...g, exchange: null }).reason,
     "no-exchange",
   );
+});
+
+test("getKeepQuota: min(สิทธิ์, ใบในมือ) / มือว่าง = 0 / ไม่มี Protect = 0", () => {
+  const e2 = createExchange({ firstPlayerIndex: 0, playerCount: 3, step: 1, protectCount: 2 });
+  assert.equal(getKeepQuota(e2, 5), 2);
+  assert.equal(getKeepQuota(e2, 2), 2);
+  assert.equal(getKeepQuota(e2, 1), 1);
+  assert.equal(getKeepQuota(e2, 0), 0);
+  const e0 = createExchange({ firstPlayerIndex: 0, playerCount: 3, step: 1, protectCount: 0 });
+  assert.equal(getKeepQuota(e0, 4), 0);
+});
+
+test("มือน้อยกว่าสิทธิ์ (keepLimit 2 แต่มือมี 1 ใบ): ต้องเก็บใบนั้นทั้งหมด 1 ใบ ไม่เก็บไม่ได้ เก็บ 2 ใบไม่ได้", () => {
+  let g = exchangeGame({
+    hands: [["walk"], ["walk", "walk", "walk"]],
+    protectCount: 2,
+  });
+  assert.equal(keepCardsAction(g, { cardUids: [] }).reason, "too-few");
+  assert.equal(
+    keepCardsAction(g, { cardUids: ["m0_0", "m1_0"] }).reason,
+    "too-many",
+  ); // มือมี 1 ใบ เก็บได้แค่ 1
+  g = apply(g, keepCardsAction(g, { cardUids: ["m0_0"] }).patch);
+  g = apply(g, keepCardsAction(g, { cardUids: ["m1_0", "m1_1"] }).patch);
+  const n = apply(g, performExchangeAction(g).patch);
+  assert.deepEqual(handsOf(n), [["m0_0", "m1_2"], ["m1_0", "m1_1"]]);
+});
+
+test("ผู้เล่นที่มือว่างถูกข้ามขั้นเลือกเก็บอัตโนมัติ: คนแรกว่าง / คนกลางว่าง / ว่างทุกคนจนข้ามไปพร้อมแลกได้เลย", () => {
+  // คนแรก (index 0) ว่าง → เริ่มที่คนถัดไปเลย (สร้างแบบใส่ hands)
+  const first = exchangeGame({
+    hands: [[], ["walk", "walk"], ["walk"]],
+    protectCount: 1,
+  });
+  const created = createExchange({
+    firstPlayerIndex: 0,
+    playerCount: 3,
+    step: 1,
+    protectCount: 1,
+    hands: first.cardState.hands,
+  });
+  assert.equal(created.decidedCount, 1);
+  assert.equal(nextKeeper(created), 1);
+  // คนกลางว่าง: หลังคนแรกเลือกเสร็จข้ามคนกลางไปคนสุดท้ายเอง
+  let g = {
+    ...exchangeGame({ hands: [["walk", "walk"], [], ["walk"]], protectCount: 1 }),
+  };
+  g = apply(g, keepCardsAction(g, { cardUids: ["m0_1"] }).patch);
+  assert.equal(g.exchange.decidedCount, 2);
+  assert.equal(nextKeeper(g.exchange), 2);
+  g = apply(g, keepCardsAction(g, { cardUids: ["m2_0"] }).patch);
+  assert.equal(getExchangePhase(g.exchange), "ready");
+  assert.deepEqual(g.exchange.keeps, [["m0_1"], [], ["m2_0"]]);
+  // ว่างทุกคน: ไม่มีใครต้องเลือก พร้อมแลกทันที
+  const all = createExchange({
+    firstPlayerIndex: 1,
+    playerCount: 3,
+    step: 1,
+    protectCount: 3,
+    hands: [[], [], []],
+  });
+  assert.equal(getExchangePhase(all), "ready");
+  assert.equal(nextKeeper(all), null);
+  // ไม่ใส่ hands (ค่าเดิม): ไม่ข้ามใคร
+  const plain = createExchange({ firstPlayerIndex: 0, playerCount: 3, step: 1, protectCount: 1 });
+  assert.equal(plain.decidedCount, 0);
+});
+
+test("มือเท่ากัน: ทุกคนมือเท่ากันก่อนแลก → หลังแลกมือยังเท่ากัน ไม่ว่า Protect กี่ครั้ง 2–6 คน วนซ้าย/ขวา", () => {
+  for (let players = 2; players <= 6; players += 1) {
+    for (const step of [1, -1]) {
+      for (let protect = 0; protect <= 4; protect += 1) {
+        for (const size of [1, 2, 3, 4]) {
+          let g = exchangeGame({
+            hands: Array.from({ length: players }, () =>
+              Array.from({ length: size }, () => "walk"),
+            ),
+            step,
+            protectCount: protect,
+          });
+          for (let guard = 0; nextKeeper(g.exchange) !== null; guard += 1) {
+            assert.ok(guard < 20, "เลือกเก็บไม่จบ (ถูกปฏิเสธซ้ำ)");
+            const who = nextKeeper(g.exchange);
+            const quota = getKeepQuota(g.exchange, g.cardState.hands[who].length);
+            const uids = g.cardState.hands[who].slice(0, quota).map((c) => c.uid);
+            g = apply(g, keepCardsAction(g, { cardUids: uids }).patch);
+          }
+          g = apply(g, performExchangeAction(g).patch);
+          assert.deepEqual(
+            g.cardState.hands.map((h) => h.length),
+            Array(players).fill(size),
+            `คน=${players} step=${step} protect=${protect} size=${size}`,
+          );
+        }
+      }
+    }
+  }
 });
 
 console.log("ส่วนที่ 3: The Protect ทำงานเมื่อ Robo หยุดบนช่อง");
@@ -474,11 +580,13 @@ const totals = (g) => ({
 });
 const completeExchange = (g, keeps = () => []) => {
   let h = g;
-  while (nextKeeper(h.exchange) !== null)
+  for (let guard = 0; nextKeeper(h.exchange) !== null; guard += 1) {
+    assert.ok(guard < 20, "เลือกเก็บไม่จบ (ถูกปฏิเสธซ้ำ)");
     h = apply(
       h,
       keepCardsAction(h, { cardUids: keeps(h, nextKeeper(h.exchange)) }).patch,
     );
+  }
   h = apply(h, performExchangeAction(h).patch);
   const out = finishExchangeAction(h, { step: 1, randomFn: rng(0) });
   assert.equal(out.ok, true, out.reason);
@@ -709,10 +817,12 @@ test("สุ่ม 250 เกม × 6 รอบ (2–6 คน วนซ้าย
       if (limit > 0) seen.protectRounds += 1;
       const handsBefore = g.cardState.hands.map((h) => h.map((c) => c.uid));
       const keepsChosen = [];
-      while (nextKeeper(g.exchange) !== null) {
+      for (let guard = 0; nextKeeper(g.exchange) !== null; guard += 1) {
+        assert.ok(guard < 20, "เลือกเก็บไม่จบ (ถูกปฏิเสธซ้ำ)");
         const who = nextKeeper(g.exchange);
         const hand = g.cardState.hands[who];
-        const howMany = Math.min(hand.length, Math.floor(r() * (limit + 1)));
+        const howMany = Math.min(hand.length, limit); // ชุด B: ต้องเก็บพอดี min(สิทธิ์, ใบในมือ)
+        assert.ok(hand.length > 0, "คนที่มือว่างต้องถูกข้าม ไม่ควรถึงคิวเลือก");
         const uids = [...hand]
           .sort(() => r() - 0.5)
           .slice(0, howMany)
@@ -725,7 +835,15 @@ test("สุ่ม 250 เกม × 6 รอบ (2–6 คน วนซ้าย
             }).reason,
             "too-many",
           );
-        g = apply(g, keepCardsAction(g, { cardUids: uids }).patch);
+        // เก็บไม่ครบสิทธิ์ต้องไม่ได้
+        if (howMany > 0)
+          assert.equal(
+            keepCardsAction(g, { cardUids: uids.slice(1) }).reason,
+            "too-few",
+          );
+        const kept = keepCardsAction(g, { cardUids: uids });
+        assert.equal(kept.ok, true, kept.reason);
+        g = apply(g, kept.patch);
         keepsChosen[who] = uids;
         seen.keptCards += uids.length;
       }

@@ -6,6 +6,7 @@ import CardCountsSummary from './components/Cards/CardCountsSummary.jsx'
 import CardSettingsScreen from './components/Cards/CardSettingsScreen.jsx'
 import DevScenarioBanner from './components/Dev/DevScenarioBanner.jsx'
 import DevScenarioPanel from './components/Dev/DevScenarioPanel.jsx'
+import ExchangeScreen from './components/Exchange/ExchangeScreen.jsx'
 import HandoffScreen from './components/HandoffScreen/HandoffScreen.jsx'
 import ObstacleHandoffScreen from './components/HandoffScreen/ObstacleHandoffScreen.jsx'
 import ObstaclePlacementPanel from './components/Obstacles/ObstaclePlacementPanel.jsx'
@@ -56,7 +57,15 @@ import { createVirusState, isAttachableVirus } from './game/viruses/virusPlay.js
 import { createDefaultSetupPlayers, getTurnOrder } from './game/players.js'
 import { chooseWarpAction } from './game/turn/turnActions.js'
 import {
+  getExchangePhase,
+  getKeepQuota,
+  keepCardsAction,
+  nextKeeper,
+  performExchangeAction,
+} from './game/turn/exchange.js'
+import {
   createProgram,
+  finishExchangeAction,
   finishRevealAction,
   getProgramPhase,
   nextPlacer,
@@ -142,6 +151,13 @@ function App() {
   const [program, setProgram] = useState(null)
   const [selectedCardUid, setSelectedCardUid] = useState(null)
 
+  // ขั้นแลกการ์ด (M5.3 ชุด B): exchange = สถานะขั้นแลก (game/turn/exchange.js) / protectCount = จำนวนครั้งที่ The Protect ทำงานในรอบนี้
+  // keepSelection = ใบที่ผู้เล่นกำลังเลือกเก็บ (ยังไม่ยืนยัน) / keeperReady = ผู้เล่นที่ถึงคิวเลือกเก็บกดรับเครื่องแล้ว
+  const [exchange, setExchange] = useState(null)
+  const [protectCount, setProtectCount] = useState(0)
+  const [keepSelection, setKeepSelection] = useState([])
+  const [keeperReady, setKeeperReady] = useState(false)
+
   // Obstacle Setup (M3.2)
   const [obstacleHands, setObstacleHands] = useState([]) // มือที่เหลือของผู้เล่นแต่ละคน
   const [placedObstacles, setPlacedObstacles] = useState([])
@@ -170,6 +186,14 @@ function App() {
     program && program.revealedCount < program.order.length
       ? (players[program.order[program.revealedCount]]?.name ?? '')
       : ''
+
+  // ขั้นแลกการ์ด (M5.3 ชุด B): ผู้เล่นที่ต้องเลือกเก็บคนถัดไป (ถ้ามี) มือของเขา และจำนวนใบที่ต้องเก็บ
+  const exchangePhase = getExchangePhase(exchange)
+  const keeperIndex = nextKeeper(exchange)
+  const keeperHand = keeperIndex !== null && cardState ? cardState.hands[keeperIndex] : []
+  const keepQuota = exchange && keeperIndex !== null ? getKeepQuota(exchange, keeperHand.length) : 0
+  const exchangeStage =
+    exchangePhase === 'keeping' ? (keeperReady ? 'keep' : 'keep-handoff') : exchangePhase === 'ready' ? 'ready' : 'summary'
 
   // ผู้เล่นที่กำลังวาง Obstacle (เรียงตามลำดับตาเริ่มจากผู้เล่นคนแรก)
   const inObstaclePhase = phase === 'obstacle' || phase === 'obstacle-handoff'
@@ -249,6 +273,10 @@ function App() {
     setAttachedVirusUid(null)
     setProgram(null)
     setSelectedCardUid(null)
+    setExchange(null)
+    setProtectCount(0)
+    setKeepSelection([])
+    setKeeperReady(false)
   }
 
   // เล่นการ์ด Movement จากมือผู้เล่นปัจจุบัน: การ์ดไปกองทิ้ง แล้วเดินตามคำสั่งของการ์ด (ตาละ 1 ใบ)
@@ -273,6 +301,9 @@ function App() {
       cardPlayed,
       lastMove,
       program,
+      protectCount,
+      exchange,
+      cardLog,
     }
   }
 
@@ -295,6 +326,8 @@ function App() {
     currentIndex: setCurrentIndex,
     lastMove: setLastMove,
     program: setProgram,
+    exchange: setExchange,
+    protectCount: setProtectCount,
   }
   function applyTurnPatch(patch) {
     for (const [key, value] of Object.entries(patch)) turnSetters[key](value)
@@ -310,6 +343,8 @@ function App() {
       }),
     )
     setSelectedCardUid(null)
+    setExchange(null)
+    setProtectCount(0)
   }
 
   // เลือก/ยกเลิกเลือก Movement ที่จะวางคว่ำ (ยังไม่วางจริงจนกว่าจะกดยืนยัน)
@@ -523,6 +558,10 @@ function App() {
     setPendingTurnDirection(null)
     setProgram(createProgram({ firstPlayerIndex: 0, playerCount: readyPlayers.length, step: 1 }))
     setSelectedCardUid(null)
+    setExchange(null)
+    setProtectCount(0)
+    setKeepSelection([])
+    setKeeperReady(false)
     setTurnActive(false)
     hidePrivateInfo()
     setActiveScenario(scenario)
@@ -578,17 +617,58 @@ function App() {
     setPhase('board')
   }
 
-  // จบตาของคนที่เปิดการ์ดแล้ว: ไปเปิดของคนถัดไป หรือถ้าจบรอบ (เปิดครบ / Crash) เริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก
+  // จบตาของคนที่เปิดการ์ดแล้ว: ไปเปิดของคนถัดไป หรือถ้าจบรอบ (เปิดครบ / Crash) เข้าขั้นแลกการ์ด (M5.3) แล้วค่อยเริ่ม Program รอบใหม่
   function handleEndTurn() {
-    const out = finishRevealAction(currentGame(), { step: turnDirectionInfo.step })
+    const out = finishRevealAction(currentGame(), { step: turnDirectionInfo.step, withExchange: true })
     if (!out.ok) return // ต้องเลือกปลายทางของ Hole ก่อนจบตา
     applyTurnPatch(out.patch)
     if (out.decision.roundEnds) {
       setTurnActive(false)
       setSelectedCardUid(null)
+      setKeepSelection([])
+      setKeeperReady(false)
       hidePrivateInfo()
-      setPhase('handoff')
+      setPhase('exchange')
     }
+  }
+
+  // ขั้นแลกการ์ด (M5.3 ชุด B): ผู้เล่นที่ถึงคิวกดรับเครื่อง → เลือกเก็บให้ครบสิทธิ์ → ยืนยัน → (ครบทุกคน) แลก → สรุป → รอบใหม่
+  function handleStartKeep() {
+    setKeepSelection([])
+    setKeeperReady(true)
+  }
+
+  function handleToggleKeep(cardUid) {
+    if (keepSelection.includes(cardUid)) {
+      setKeepSelection(keepSelection.filter((uid) => uid !== cardUid))
+    } else if (keepSelection.length < keepQuota) {
+      setKeepSelection([...keepSelection, cardUid])
+    }
+  }
+
+  function handleConfirmKeep() {
+    const out = keepCardsAction(currentGame(), { cardUids: keepSelection })
+    if (!out.ok) return // เลือกไม่ครบสิทธิ์ (ปุ่มถูกปิดไว้อยู่แล้ว)
+    applyTurnPatch(out.patch)
+    setKeepSelection([])
+    setKeeperReady(false)
+  }
+
+  function handlePerformExchange() {
+    const out = performExchangeAction(currentGame())
+    if (out.ok) applyTurnPatch(out.patch)
+  }
+
+  // ปิดขั้นแลก: จั่วเติมมือ + Program รอบใหม่ที่ผู้เล่นคนแรก (ส่งอุปกรณ์ให้ผู้เล่นคนแรกวางการ์ด)
+  function handleFinishExchange() {
+    const out = finishExchangeAction(currentGame(), { step: turnDirectionInfo.step })
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setCurrentIndex(firstPlayerIndex)
+    setTurnActive(false)
+    setSelectedCardUid(null)
+    hidePrivateInfo()
+    setPhase('handoff')
   }
 
   function handleResetGame() {
@@ -607,6 +687,7 @@ function App() {
   const isScreenMode =
     phase === 'direction' ||
     phase === 'handoff' ||
+    phase === 'exchange' ||
     phase === 'obstacle-handoff' ||
     phase === 'card-settings'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
@@ -778,6 +859,24 @@ function App() {
             />
           </div>
         </>
+      )}
+
+      {phase === 'exchange' && exchange && (
+        <ExchangeScreen
+          stage={exchangeStage}
+          players={players}
+          exchange={exchange}
+          keeperName={keeperIndex !== null ? players[keeperIndex].name : ''}
+          keeperHand={keeperHand}
+          keepQuota={keepQuota}
+          keepSelection={keepSelection}
+          keepNumber={exchange.decidedCount + 1}
+          onStartKeep={handleStartKeep}
+          onToggleKeep={handleToggleKeep}
+          onConfirmKeep={handleConfirmKeep}
+          onPerform={handlePerformExchange}
+          onFinish={handleFinishExchange}
+        />
       )}
 
       {phase === 'handoff' && (

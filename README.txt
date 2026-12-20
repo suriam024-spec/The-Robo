@@ -9,6 +9,7 @@ Then run:
 npm run dev -- --host 0.0.0.0
 npm run build
 cd C:\Users\User\Desktop\TheRobo
+git push origin master
 
 M1 checklist:
 - 9x9 board (81 cells)
@@ -21,5 +22,3 @@ Note: These files are a code handoff. They have not been run in your local proje
 
 http://10.56.113.30:5173/
 http://localhost:5174/
-
-รีเฟรช โค้ด >TypeScript: Restart TS Server

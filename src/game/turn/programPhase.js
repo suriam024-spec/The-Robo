@@ -266,6 +266,7 @@ export function finishRevealAction(
         playerCount: players.length,
         step,
         protectCount: game.protectCount ?? 0,
+        hands: cardState.hands, // ผู้เล่นที่มือว่างข้ามขั้นเลือกเก็บ (M5.3 ชุด B)
       });
       patch.program = null;
     } else {

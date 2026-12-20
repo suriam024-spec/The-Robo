@@ -1,0 +1,812 @@
+import { useState } from 'react'
+import './styles/main.css'
+import Board from './components/Board/Board.jsx'
+import BoardSizePanel from './components/Board/BoardSizePanel.jsx'
+import CardCountsSummary from './components/Cards/CardCountsSummary.jsx'
+import CardSettingsScreen from './components/Cards/CardSettingsScreen.jsx'
+import DevScenarioBanner from './components/Dev/DevScenarioBanner.jsx'
+import DevScenarioPanel from './components/Dev/DevScenarioPanel.jsx'
+import HandoffScreen from './components/HandoffScreen/HandoffScreen.jsx'
+import ObstacleHandoffScreen from './components/HandoffScreen/ObstacleHandoffScreen.jsx'
+import ObstaclePlacementPanel from './components/Obstacles/ObstaclePlacementPanel.jsx'
+import PlayerSetupPanel from './components/Player/PlayerSetupPanel.jsx'
+import TurnDirectionScreen from './components/Player/TurnDirectionScreen.jsx'
+import TurnPanel from './components/Player/TurnPanel.jsx'
+import RoboDirectionPanel from './components/Robo/RoboDirectionPanel.jsx'
+import {
+  CRASH_LIMIT,
+  DEFAULT_BOARD_SIZE,
+  DEFAULT_PLAYER_COUNT,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  TURN_DIRECTIONS,
+} from './data/constants.js'
+import {
+  DEV_SCENARIOS,
+  buildScenarioCardState,
+  buildScenarioObstacles,
+  buildScenarioVirusState,
+} from './data/devScenarios.js'
+import { dealPlaceholders } from './data/placeholders.js'
+import {
+  createRobo,
+  getStartPosition,
+} from './game/movement/movement.js'
+import {
+  canPlaceObstacle,
+  dealObstacles,
+  placeObstacle,
+} from './game/obstacles/obstacles.js'
+import {
+  DEFAULT_MOVEMENT_COUNTS,
+  MOVEMENT_HAND_SIZE,
+  buildMovementDeck,
+  canDealMovement,
+  validateMovementCounts,
+} from './game/cards/movementCards.js'
+import {
+  DEFAULT_VIRUS_COUNTS,
+  VIRUS_HAND_SIZE,
+  buildVirusDeck,
+  canDealVirus,
+  validateVirusCounts,
+} from './game/cards/virusCards.js'
+import { createCardState, swapUnderDeck } from './game/cards/deck.js'
+import { createVirusState, isAttachableVirus } from './game/viruses/virusPlay.js'
+import { createDefaultSetupPlayers, getTurnOrder } from './game/players.js'
+import { chooseWarpAction } from './game/turn/turnActions.js'
+import {
+  createProgram,
+  finishRevealAction,
+  getProgramPhase,
+  nextPlacer,
+  placeProgramAction,
+  revealNextAction,
+} from './game/turn/programPhase.js'
+import { getDirectionInfo } from './utils/describe.js'
+
+// จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
+const COUNTS_STORAGE_KEY = 'therobo.movementCounts.v1' // Movement (M4.1)
+const VIRUS_COUNTS_STORAGE_KEY = 'therobo.virusCounts.v1' // Virus (M4.2)
+
+function loadCounts(storageKey, validate, defaults) {
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (validate(parsed).ok) return parsed
+    }
+  } catch {
+    // อ่านไม่ได้ → ใช้ค่าเริ่มต้น
+  }
+  return { ...defaults }
+}
+
+function saveCounts(storageKey, counts) {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(counts))
+  } catch {
+    // เก็บไม่ได้ก็ใช้ต่อได้ แค่ไม่ถูกจำไว้
+  }
+}
+
+const loadMovementCounts = () =>
+  loadCounts(COUNTS_STORAGE_KEY, validateMovementCounts, DEFAULT_MOVEMENT_COUNTS)
+const loadVirusCounts = () =>
+  loadCounts(VIRUS_COUNTS_STORAGE_KEY, validateVirusCounts, DEFAULT_VIRUS_COUNTS)
+
+function App() {
+  // phase: 'setup' | 'card-settings' | 'direction' | 'obstacle-handoff' | 'obstacle' | 'board' | 'handoff'
+  const [phase, setPhase] = useState('setup')
+
+  // Setup
+  const [setupPlayers, setSetupPlayers] = useState(createDefaultSetupPlayers)
+  const [nextPlayerId, setNextPlayerId] = useState(DEFAULT_PLAYER_COUNT + 1)
+  const [direction, setDirection] = useState('RIGHT') // ทิศเริ่มต้นของ Robo (M1)
+  const [boardSize, setBoardSize] = useState(DEFAULT_BOARD_SIZE)
+
+  // Game
+  const [players, setPlayers] = useState([])
+  const [firstPlayerIndex, setFirstPlayerIndex] = useState(0)
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const [pendingTurnDirection, setPendingTurnDirection] = useState(null)
+  const [turnDirection, setTurnDirection] = useState('RIGHT')
+
+  // Robo (M3.1): ตำแหน่ง ทิศ ตัวนับ Crash และผลการเคลื่อนที่ล่าสุด
+  const [robo, setRobo] = useState(() => createRobo(DEFAULT_BOARD_SIZE, 'RIGHT'))
+  const [crashCount, setCrashCount] = useState(0)
+  const [lastMove, setLastMove] = useState(null)
+  const [pendingWarp, setPendingWarp] = useState(null) // รอผู้เล่นเลือกปลายทางของ The Hole (M3.3) — ถ้าเกิดจากผลของ Virus จะมี source: 'virus'
+  const [deferredVirus, setDeferredVirus] = useState(null) // ผล Virus กลุ่ม 3 ที่รอผู้เล่นเลือกปลายทาง Hole ของ Movement ก่อน (M4.3)
+  const [boostBuff, setBoostBuff] = useState(0) // บัพ Booster ที่ติดอยู่ (ก้าวที่บวกเข้า Movement ทุกใบจนจบเทิร์นหรือ Crash) (M4.4a)
+  const [roundForcedEnd, setRoundForcedEnd] = useState(false) // มี Crash ในรอบนี้ → จบรอบทันทีเมื่อกดจบตา ข้ามผู้เล่นที่เหลือ (M4.4c)
+
+  // Movement Cards (M4.1): จำนวนต่อชนิดที่ตั้งจากหน้า Setup, สถานะกอง/มือ, เล่นการ์ดตานี้แล้วหรือยัง, ข้อความเหตุการณ์ล่าสุด
+  const [movementCounts, setMovementCounts] = useState(loadMovementCounts)
+  const [cardState, setCardState] = useState(null) // { drawPile, discardPile, hands } (null ก่อนเริ่มเกม)
+  const [cardPlayed, setCardPlayed] = useState(false)
+  const [cardLog, setCardLog] = useState('')
+
+  // Virus Cards (M4.2): จำนวนต่อชนิดที่ตั้งจากหน้า Setup, สถานะกอง/มือ Virus, สลับใต้กองตานี้แล้วหรือยัง (ตาละ 1 ครั้ง)
+  const [virusCounts, setVirusCounts] = useState(loadVirusCounts)
+  const [virusState, setVirusState] = useState(null) // { drawPile, discardPile, hands } (null ก่อนเริ่มเกม)
+  const [virusSwapped, setVirusSwapped] = useState(false)
+
+  // Virus WITH กลุ่ม 1-2 (M4.3): สถานะผลของ Virus ที่รอ { pending: คิวที่รอติดกับ Movement ใบถัดไป, blockNext: โล่แอนตี้ไวรัส, blockTurn: โล่แอนตี้ไวรัส+ }
+  // และ Virus ที่ผู้เล่นเลือกแนบกับ Movement ของตานี้ (uid ของการ์ดในมือ) — ใช้ตอนกดเล่น Movement เท่านั้น
+  const [virusPlay, setVirusPlay] = useState(createVirusState)
+  const [attachedVirusUid, setAttachedVirusUid] = useState(null)
+
+  // ขั้น Program (M5.1): program = สถานะรอบ (ลำดับ/การ์ดที่วางคว่ำ/จำนวนที่วางและเปิดแล้ว) ดู game/turn/programPhase.js
+  // selectedCardUid = Movement ที่ผู้เล่นกำลังเลือกจะวาง (ยังไม่ยืนยัน)
+  const [program, setProgram] = useState(null)
+  const [selectedCardUid, setSelectedCardUid] = useState(null)
+
+  // Obstacle Setup (M3.2)
+  const [obstacleHands, setObstacleHands] = useState([]) // มือที่เหลือของผู้เล่นแต่ละคน
+  const [placedObstacles, setPlacedObstacles] = useState([])
+  const [obstacleTurn, setObstacleTurn] = useState(0) // ลำดับที่ในรอบวาง (0 = คนแรก)
+  const [selectedObstacleUid, setSelectedObstacleUid] = useState(null)
+  const [pendingCell, setPendingCell] = useState(null)
+  const [placementMessage, setPlacementMessage] = useState('')
+
+  // เครื่องมือทดสอบ (ชั่วคราว): สถานการณ์ที่กำลังทดสอบอยู่ (ใช้ได้เฉพาะตอน npm run dev)
+  const [activeScenario, setActiveScenario] = useState(null)
+
+  // Turn / Privacy
+  const [turnActive, setTurnActive] = useState(false)
+  const [handOpen, setHandOpen] = useState(false)
+  const [missionOpen, setMissionOpen] = useState(false)
+
+  const turnDirectionInfo = TURN_DIRECTIONS.find((item) => item.id === turnDirection)
+
+  // ขั้น Program (M5.1): 'placing' = กำลังวางคว่ำ / 'reveal' = กำลังเปิดทีละคน / 'done' = เปิดครบแล้ว รอกดจบรอบ
+  const programStage = getProgramPhase(program)
+  const doneCount = !program ? 0 : programStage === 'placing' ? program.placedCount : program.revealedCount
+  const doneFlags = program
+    ? players.map((_, index) => program.order.indexOf(index) < doneCount)
+    : []
+  const nextRevealerName =
+    program && program.revealedCount < program.order.length
+      ? (players[program.order[program.revealedCount]]?.name ?? '')
+      : ''
+
+  // ผู้เล่นที่กำลังวาง Obstacle (เรียงตามลำดับตาเริ่มจากผู้เล่นคนแรก)
+  const inObstaclePhase = phase === 'obstacle' || phase === 'obstacle-handoff'
+  const obstaclePlayerIndex = inObstaclePhase
+    ? getTurnOrder(firstPlayerIndex, players.length, turnDirectionInfo.step)[obstacleTurn]
+    : null
+  const currentObstacleHand = inObstaclePhase ? (obstacleHands[obstaclePlayerIndex] ?? []) : []
+  const selectedObstacle =
+    currentObstacleHand.find((item) => item.uid === selectedObstacleUid) ?? null
+
+  function hidePrivateInfo() {
+    setHandOpen(false)
+    setMissionOpen(false)
+  }
+
+  function handleAddPlayer() {
+    if (setupPlayers.length >= MAX_PLAYERS) return
+    setSetupPlayers([
+      ...setupPlayers,
+      { id: nextPlayerId, name: `Player ${setupPlayers.length + 1}` },
+    ])
+    setNextPlayerId(nextPlayerId + 1)
+  }
+
+  function handleRemovePlayer() {
+    if (setupPlayers.length <= MIN_PLAYERS) return
+    setSetupPlayers(setupPlayers.slice(0, -1))
+  }
+
+  function handleRenamePlayer(id, name) {
+    setSetupPlayers(
+      setupPlayers.map((player) => (player.id === id ? { ...player, name } : player)),
+    )
+  }
+
+  function handleChangeCardCount(typeId, value) {
+    const next = { ...movementCounts, [typeId]: value }
+    setMovementCounts(next)
+    if (validateMovementCounts(next).ok) saveCounts(COUNTS_STORAGE_KEY, next)
+  }
+
+  function handleResetCardCounts() {
+    const next = { ...DEFAULT_MOVEMENT_COUNTS }
+    setMovementCounts(next)
+    saveCounts(COUNTS_STORAGE_KEY, next)
+  }
+
+  function handleChangeVirusCount(typeId, value) {
+    const next = { ...virusCounts, [typeId]: value }
+    setVirusCounts(next)
+    if (validateVirusCounts(next).ok) saveCounts(VIRUS_COUNTS_STORAGE_KEY, next)
+  }
+
+  function handleResetVirusCounts() {
+    const next = { ...DEFAULT_VIRUS_COUNTS }
+    setVirusCounts(next)
+    saveCounts(VIRUS_COUNTS_STORAGE_KEY, next)
+  }
+
+  function resetRobo() {
+    setRobo(createRobo(boardSize, direction))
+    setCrashCount(0)
+    setLastMove(null)
+    setPendingWarp(null)
+    setDeferredVirus(null)
+    setBoostBuff(0)
+    setRoundForcedEnd(false)
+  }
+
+  function resetCards() {
+    setCardState(null)
+    setCardPlayed(false)
+    setCardLog('')
+    setVirusState(null)
+    setVirusSwapped(false)
+    setVirusPlay(createVirusState())
+    setAttachedVirusUid(null)
+    setProgram(null)
+    setSelectedCardUid(null)
+  }
+
+  // เล่นการ์ด Movement จากมือผู้เล่นปัจจุบัน: การ์ดไปกองทิ้ง แล้วเดินตามคำสั่งของการ์ด (ตาละ 1 ใบ)
+  // สถานะเกมที่ตรรกะการเล่นตา (game/turn/turnActions.js) ต้องใช้ — ตรรกะอยู่นอก App เพื่อให้ทดสอบใน Node ได้ (M4.5)
+  function currentGame() {
+    return {
+      robo,
+      crashCount,
+      placedObstacles,
+      boardSize,
+      players,
+      currentIndex,
+      firstPlayerIndex,
+      cardState,
+      virusState,
+      virusPlay,
+      attachedVirusUid,
+      pendingWarp,
+      deferredVirus,
+      boostBuff,
+      roundForcedEnd,
+      cardPlayed,
+      lastMove,
+      program,
+    }
+  }
+
+  // นำ patch ที่ได้จากตรรกะการเล่นตาไปตั้งค่าสถานะทีละตัว (patch มีเฉพาะฟิลด์ที่ต้องเปลี่ยน)
+  const turnSetters = {
+    robo: setRobo,
+    crashCount: setCrashCount,
+    placedObstacles: setPlacedObstacles,
+    cardState: setCardState,
+    virusState: setVirusState,
+    virusPlay: setVirusPlay,
+    attachedVirusUid: setAttachedVirusUid,
+    pendingWarp: setPendingWarp,
+    deferredVirus: setDeferredVirus,
+    boostBuff: setBoostBuff,
+    roundForcedEnd: setRoundForcedEnd,
+    cardPlayed: setCardPlayed,
+    virusSwapped: setVirusSwapped,
+    cardLog: setCardLog,
+    currentIndex: setCurrentIndex,
+    lastMove: setLastMove,
+    program: setProgram,
+  }
+  function applyTurnPatch(patch) {
+    for (const [key, value] of Object.entries(patch)) turnSetters[key](value)
+  }
+
+  // เริ่ม Program รอบใหม่: ทุกคนต้องวางการ์ดคว่ำตามลำดับตา เริ่มที่ผู้เล่นคนแรก (M5.1)
+  function startProgram(firstIndex) {
+    setProgram(
+      createProgram({
+        firstPlayerIndex: firstIndex,
+        playerCount: players.length,
+        step: turnDirectionInfo.step,
+      }),
+    )
+    setSelectedCardUid(null)
+  }
+
+  // เลือก/ยกเลิกเลือก Movement ที่จะวางคว่ำ (ยังไม่วางจริงจนกว่าจะกดยืนยัน)
+  function handleSelectCard(cardUid) {
+    setSelectedCardUid(selectedCardUid === cardUid ? null : cardUid)
+  }
+
+  // ยืนยันวางการ์ดคว่ำ (Movement 1 ใบ + Virus ที่แนบ) แล้วส่งต่อคนถัดไป หรือเริ่มเปิดการ์ดเมื่อวางครบ
+  function handleConfirmPlace() {
+    const hand = cardState ? cardState.hands[currentIndex] : []
+    const hasCard = hand.length > 0
+    const out = placeProgramAction(currentGame(), {
+      cardUid: hasCard ? selectedCardUid : undefined,
+      virusUid: hasCard ? attachedVirusUid : undefined,
+    })
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setSelectedCardUid(null)
+    setAttachedVirusUid(null)
+    hidePrivateInfo()
+    const next = nextPlacer(out.patch.program)
+    if (next === null) {
+      // วางครบทุกคนแล้ว → เปิดการ์ดทีละคน (ไม่มีข้อมูลลับ ทุกคนดูหน้าจอร่วมกันได้)
+      setCurrentIndex(out.patch.program.order[0])
+      setTurnActive(true)
+      setPhase('board')
+    } else {
+      setCurrentIndex(next)
+      setTurnActive(false)
+      setPhase('handoff')
+    }
+  }
+
+  // เปิดการ์ดที่วางคว่ำของผู้เล่นคนถัดไป: Robo เดินและ Virus/Obstacle ทำงานเหมือนเล่นตอนถึงตา
+  function handleReveal() {
+    const out = revealNextAction(currentGame(), {})
+    if (out.ok) applyTurnPatch(out.patch)
+  }
+
+  // เลือก/ยกเลิก Virus ที่จะแนบกับ Movement ของตานี้ (แนบได้ตาละ 1 ใบ เฉพาะ Virus ที่ทำงานแล้ว (กลุ่ม 1-2) และก่อนเล่น Movement)
+  function handleToggleAttachVirus(cardUid) {
+    if (!virusState || cardPlayed || pendingWarp) return
+    const card = virusState.hands[currentIndex].find((item) => item.uid === cardUid)
+    if (!card || !isAttachableVirus(card.typeId)) return
+    setAttachedVirusUid(attachedVirusUid === cardUid ? null : cardUid)
+  }
+
+  // สลับ Virus ใต้กอง (GDD หัวข้อ 25): ใบที่เลือกไปใต้กอง แล้วจั่วใบบนสุดมาแทน ตาละ 1 ครั้ง เฉพาะตอนมี Virus ครบ 2 ใบ
+  // ข้อความเหตุการณ์ไม่บอกชื่อการ์ด (บรรทัดสถานะผู้เล่นคนอื่นอาจเห็น)
+  function handleSwapVirus(cardUid) {
+    if (!virusState || virusSwapped) return
+    if (virusState.hands[currentIndex].length < VIRUS_HAND_SIZE) return
+    if (!virusState.hands[currentIndex].some((item) => item.uid === cardUid)) return
+
+    const result = swapUnderDeck(virusState, currentIndex, cardUid)
+    setVirusState(result.state)
+    setVirusSwapped(true)
+    if (attachedVirusUid === cardUid) setAttachedVirusUid(null) // ใบที่แนบไว้ถูกสลับไปใต้กอง
+    const notes = []
+    if (result.reshuffled) notes.push('สับกองทิ้งเป็นกองจั่วใหม่')
+    if (result.drawn.uid === cardUid) notes.push('กองไม่มีใบอื่น ได้ใบเดิมกลับมา')
+    setCardLog(
+      `${players[currentIndex].name} สลับ Virus 1 ใบใต้กอง แล้วจั่วใหม่ 1 ใบ${notes.length > 0 ? ` (${notes.join(' · ')})` : ''}`,
+    )
+  }
+
+  function handleChooseWarp(destinationUid) {
+    const out = chooseWarpAction(currentGame(), { destinationUid })
+    if (out.ok) applyTurnPatch(out.patch)
+  }
+
+  function resetObstacles() {
+    setObstacleHands([])
+    setPlacedObstacles([])
+    setObstacleTurn(0)
+    setSelectedObstacleUid(null)
+    setPendingCell(null)
+    setPlacementMessage('')
+  }
+
+  function handleStartObstacleTurn() {
+    setSelectedObstacleUid(currentObstacleHand.length > 0 ? currentObstacleHand[0].uid : null)
+    setPendingCell(null)
+    setPlacementMessage('')
+    setPhase('obstacle')
+  }
+
+  function handleObstacleCellClick(row, col) {
+    if (currentObstacleHand.length === 0) return
+
+    const check = canPlaceObstacle(row, col, boardSize, placedObstacles)
+    if (!check.ok) {
+      setPendingCell(null)
+      setPlacementMessage(check.message)
+      return
+    }
+    setPendingCell({ row, col })
+    setPlacementMessage('')
+  }
+
+  function handleConfirmPlaceObstacle() {
+    if (!selectedObstacle || !pendingCell) return
+
+    const result = placeObstacle(
+      placedObstacles,
+      selectedObstacle,
+      pendingCell.row,
+      pendingCell.col,
+      boardSize,
+      obstaclePlayerIndex,
+    )
+    if (!result.ok) {
+      setPendingCell(null)
+      setPlacementMessage(result.message)
+      return
+    }
+
+    const remaining = currentObstacleHand.filter((item) => item.uid !== selectedObstacle.uid)
+    setPlacedObstacles(result.placed)
+    setObstacleHands(
+      obstacleHands.map((hand, index) => (index === obstaclePlayerIndex ? remaining : hand)),
+    )
+    setSelectedObstacleUid(remaining.length > 0 ? remaining[0].uid : null)
+    setPendingCell(null)
+    setPlacementMessage('')
+  }
+
+  function handleFinishObstacleTurn() {
+    if (currentObstacleHand.length > 0) return
+
+    setSelectedObstacleUid(null)
+    setPendingCell(null)
+    setPlacementMessage('')
+
+    if (obstacleTurn + 1 < players.length) {
+      setObstacleTurn(obstacleTurn + 1)
+      setPhase('obstacle-handoff')
+      return
+    }
+
+    // ทุกคนวางครบแล้ว → เริ่มเกม: ขั้น Program รอบแรกที่ผู้เล่นคนแรก
+    startProgram(firstPlayerIndex)
+    setCurrentIndex(firstPlayerIndex)
+    setTurnActive(false)
+    hidePrivateInfo()
+    setPhase('board')
+  }
+
+  function handleStartGame() {
+    // การ์ดไม่พอแจก (หน้า Setup แจ้งเตือนอยู่แล้ว)
+    if (!canDealMovement(movementCounts, setupPlayers.length).ok) return
+    if (!canDealVirus(virusCounts, setupPlayers.length).ok) return
+
+    const readyPlayers = setupPlayers.map((player, index) => ({
+      id: player.id,
+      name: player.name.trim() || `Player ${index + 1}`,
+      ...dealPlaceholders(index),
+    }))
+    const randomFirst = Math.floor(Math.random() * readyPlayers.length)
+
+    resetRobo()
+    resetObstacles()
+    setActiveScenario(null)
+    setCardState(createCardState(buildMovementDeck(movementCounts), readyPlayers.length, MOVEMENT_HAND_SIZE))
+    setCardPlayed(false)
+    setCardLog('')
+    setVirusState(createCardState(buildVirusDeck(virusCounts), readyPlayers.length, VIRUS_HAND_SIZE))
+    setVirusSwapped(false)
+    setVirusPlay(createVirusState())
+    setAttachedVirusUid(null)
+    setPlayers(readyPlayers)
+    setFirstPlayerIndex(randomFirst)
+    setCurrentIndex(randomFirst)
+    setPendingTurnDirection(null)
+    setTurnActive(false)
+    hidePrivateInfo()
+    setPhase('direction')
+  }
+
+  // เครื่องมือทดสอบ (ชั่วคราว): ข้ามไปหน้ากระดานทันที โดยวาง Robo และ Obstacle ตามสถานการณ์
+  // ไม่เปลี่ยนกติกาเกม: เล่นต่อด้วยขั้น Program ตัวเดิม (ผู้เล่นคนแรกต้องกดเริ่มวางการ์ดเอง วนขวา)
+  function handleStartScenario(scenario) {
+    const scenarioPlayers = scenario.playerCount ? setupPlayers.slice(0, scenario.playerCount) : setupPlayers
+    const readyPlayers = scenarioPlayers.map((player, index) => ({
+      id: player.id,
+      name: player.name.trim() || `Player ${index + 1}`,
+      ...dealPlaceholders(index),
+    }))
+
+    setBoardSize(scenario.boardSize)
+    setRobo({ ...scenario.robo })
+    setCrashCount(0)
+    setLastMove(null)
+    setPendingWarp(null)
+    setDeferredVirus(null)
+    setBoostBuff(0)
+    setRoundForcedEnd(false)
+    resetObstacles()
+    setPlacedObstacles(buildScenarioObstacles(scenario))
+    setCardState(buildScenarioCardState(scenario, readyPlayers.length))
+    setCardPlayed(false)
+    setCardLog('')
+    setVirusState(buildScenarioVirusState(scenario, readyPlayers.length))
+    setVirusSwapped(false)
+    setVirusPlay(createVirusState())
+    setAttachedVirusUid(null)
+    setPlayers(readyPlayers)
+    setFirstPlayerIndex(0)
+    setCurrentIndex(0)
+    setTurnDirection('RIGHT')
+    setPendingTurnDirection(null)
+    setProgram(createProgram({ firstPlayerIndex: 0, playerCount: readyPlayers.length, step: 1 }))
+    setSelectedCardUid(null)
+    setTurnActive(false)
+    hidePrivateInfo()
+    setActiveScenario(scenario)
+    setPhase('board')
+  }
+
+  function handleExitScenario() {
+    setTurnActive(false)
+    hidePrivateInfo()
+    setPendingTurnDirection(null)
+    resetRobo()
+    resetObstacles()
+    resetCards()
+    setActiveScenario(null)
+    setPhase('setup')
+  }
+
+  function handleBackToSetup() {
+    setPendingTurnDirection(null)
+    setPhase('setup')
+  }
+
+  // หน้าแยกตั้งค่าจำนวนการ์ด (M4.2.1): ค่าผู้เล่น/กระดาน/ทิศของ Robo อยู่ใน State ของ App จึงไม่หายตอนกลับมา
+  function handleOpenCardSettings() {
+    setPhase('card-settings')
+  }
+
+  function handleConfirmTurnDirection() {
+    if (!pendingTurnDirection) return
+    setTurnDirection(pendingTurnDirection)
+    setCurrentIndex(firstPlayerIndex)
+    setTurnActive(false)
+    hidePrivateInfo()
+
+    // M3.2: แจก Obstacle ให้ทุกคน แล้วเริ่มรอบวาง Obstacle จากผู้เล่นคนแรก
+    setObstacleHands(dealObstacles(players.length, boardSize))
+    setPlacedObstacles([])
+    setObstacleTurn(0)
+    setSelectedObstacleUid(null)
+    setPendingCell(null)
+    setPlacementMessage('')
+    setPhase('obstacle-handoff')
+  }
+
+  // เริ่มตาวางการ์ดของผู้เล่นที่ถึงคิว (กดหลังรับเครื่อง)
+  function handleStartTurn() {
+    hidePrivateInfo()
+    setCardPlayed(false)
+    setVirusSwapped(false)
+    setAttachedVirusUid(null)
+    setSelectedCardUid(null)
+    setTurnActive(true)
+    setPhase('board')
+  }
+
+  // จบตาของคนที่เปิดการ์ดแล้ว: ไปเปิดของคนถัดไป หรือถ้าจบรอบ (เปิดครบ / Crash) เริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก
+  function handleEndTurn() {
+    const out = finishRevealAction(currentGame(), { step: turnDirectionInfo.step })
+    if (!out.ok) return // ต้องเลือกปลายทางของ Hole ก่อนจบตา
+    applyTurnPatch(out.patch)
+    if (out.decision.roundEnds) {
+      setTurnActive(false)
+      setSelectedCardUid(null)
+      hidePrivateInfo()
+      setPhase('handoff')
+    }
+  }
+
+  function handleResetGame() {
+    const confirmed = window.confirm('ต้องการรีเซ็ตเกมและกลับไปตั้งค่าผู้เล่นหรือไม่?')
+    if (!confirmed) return
+    setTurnActive(false)
+    hidePrivateInfo()
+    setPendingTurnDirection(null)
+    resetRobo()
+    resetObstacles()
+    resetCards()
+    setActiveScenario(null)
+    setPhase('setup')
+  }
+
+  const isScreenMode =
+    phase === 'direction' ||
+    phase === 'handoff' ||
+    phase === 'obstacle-handoff' ||
+    phase === 'card-settings'
+  // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
+  const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : robo
+  const startPosition = getStartPosition(boardSize)
+  const displayFacing = getDirectionInfo(displayRobo.facing)
+
+  return (
+    <main className={`game-shell ${isScreenMode ? 'screen-mode' : ''}`}>
+      <header className="game-header">
+        <div className="eyebrow">BOARD GAME PROTOTYPE</div>
+        <h1>The Robo</h1>
+        <p className="subtitle">วางแผนให้ดี แล้วพา Robo ออกผจญภัย</p>
+      </header>
+
+      {phase === 'setup' && (
+        <>
+          <Board robo={displayRobo} boardSize={boardSize} obstacles={placedObstacles} />
+          <div className="side-stack">
+            <PlayerSetupPanel
+              players={setupPlayers}
+              onAdd={handleAddPlayer}
+              onRemove={handleRemovePlayer}
+              onRename={handleRenamePlayer}
+            />
+            <BoardSizePanel boardSize={boardSize} onChange={setBoardSize} />
+            <RoboDirectionPanel direction={direction} onChange={setDirection} />
+            <CardCountsSummary
+              movementCounts={movementCounts}
+              virusCounts={virusCounts}
+              playerCount={setupPlayers.length}
+              onOpen={handleOpenCardSettings}
+            />
+            <button
+              className="primary-button"
+              type="button"
+              disabled={
+                !canDealMovement(movementCounts, setupPlayers.length).ok ||
+                !canDealVirus(virusCounts, setupPlayers.length).ok
+              }
+              onClick={handleStartGame}
+            >
+              เริ่มเกม · สุ่มผู้เล่นคนแรก
+            </button>
+            {import.meta.env.DEV && (
+              <DevScenarioPanel scenarios={DEV_SCENARIOS} onStart={handleStartScenario} />
+            )}
+          </div>
+        </>
+      )}
+
+      {phase === 'card-settings' && (
+        <CardSettingsScreen
+          movementCounts={movementCounts}
+          virusCounts={virusCounts}
+          playerCount={setupPlayers.length}
+          onChangeMovement={handleChangeCardCount}
+          onResetMovement={handleResetCardCounts}
+          onChangeVirus={handleChangeVirusCount}
+          onResetVirus={handleResetVirusCounts}
+          onBack={handleBackToSetup}
+        />
+      )}
+
+      {phase === 'direction' && (
+        <TurnDirectionScreen
+          firstPlayerName={players[firstPlayerIndex].name}
+          selected={pendingTurnDirection}
+          onSelect={setPendingTurnDirection}
+          onConfirm={handleConfirmTurnDirection}
+          onBack={handleBackToSetup}
+        />
+      )}
+
+      {phase === 'obstacle-handoff' && (
+        <ObstacleHandoffScreen
+          playerName={players[obstaclePlayerIndex].name}
+          obstacleCount={currentObstacleHand.length}
+          step={obstacleTurn + 1}
+          total={players.length}
+          onStart={handleStartObstacleTurn}
+        />
+      )}
+
+      {phase === 'obstacle' && (
+        <>
+          <Board
+            robo={displayRobo}
+            boardSize={boardSize}
+            obstacles={placedObstacles}
+            pendingCell={pendingCell}
+            pendingTypeId={selectedObstacle ? selectedObstacle.typeId : null}
+            onCellClick={handleObstacleCellClick}
+          />
+          <div className="side-stack">
+            <ObstaclePlacementPanel
+              playerName={players[obstaclePlayerIndex].name}
+              step={obstacleTurn + 1}
+              total={players.length}
+              hand={currentObstacleHand}
+              selectedUid={selectedObstacleUid}
+              pendingCell={pendingCell}
+              message={placementMessage}
+              onSelect={setSelectedObstacleUid}
+              onConfirm={handleConfirmPlaceObstacle}
+              onFinish={handleFinishObstacleTurn}
+              onResetGame={handleResetGame}
+            />
+          </div>
+        </>
+      )}
+
+      {phase === 'board' && (
+        <>
+          <Board
+            robo={displayRobo}
+            boardSize={boardSize}
+            obstacles={placedObstacles}
+            warpOptions={pendingWarp ? pendingWarp.destinations : []}
+          />
+          <div className="side-stack">
+            {import.meta.env.DEV && activeScenario && (
+              <DevScenarioBanner
+                scenario={activeScenario}
+                onRestart={() => handleStartScenario(activeScenario)}
+                onExit={handleExitScenario}
+              />
+            )}
+            <TurnPanel
+              players={players}
+              currentIndex={currentIndex}
+              turnOrder={getTurnOrder(firstPlayerIndex, players.length, turnDirectionInfo.step)}
+              turnDirectionLabel={turnDirectionInfo.label}
+              turnActive={turnActive}
+              handOpen={handOpen}
+              missionOpen={missionOpen}
+              crashCount={crashCount}
+              lastMove={lastMove}
+              pendingWarp={pendingWarp}
+              hand={cardState ? cardState.hands[currentIndex] : []}
+              drawCount={cardState ? cardState.drawPile.length : 0}
+              discardCount={cardState ? cardState.discardPile.length : 0}
+              cardPlayed={cardPlayed}
+              virusHand={virusState ? virusState.hands[currentIndex] : []}
+              virusDrawCount={virusState ? virusState.drawPile.length : 0}
+              virusDiscardCount={virusState ? virusState.discardPile.length : 0}
+              virusSwapped={virusSwapped}
+              virusPlay={virusPlay}
+              boostBuff={boostBuff}
+              roundForcedEnd={roundForcedEnd}
+              attachedVirusUid={attachedVirusUid}
+              cardLog={cardLog}
+              stage={programStage === 'placing' ? 'placing' : 'reveal'}
+              selectedCardUid={selectedCardUid}
+              doneFlags={doneFlags}
+              nextRevealerName={nextRevealerName}
+              lastReveal={programStage === 'done'}
+              onSelectCard={handleSelectCard}
+              onConfirmPlace={handleConfirmPlace}
+              onReveal={handleReveal}
+              onStartTurn={handleStartTurn}
+              onToggleHand={() => setHandOpen(!handOpen)}
+              onToggleMission={() => setMissionOpen(!missionOpen)}
+              onSwapVirus={handleSwapVirus}
+              onToggleAttachVirus={handleToggleAttachVirus}
+              onChooseWarp={handleChooseWarp}
+              onEndTurn={handleEndTurn}
+              onResetGame={handleResetGame}
+            />
+          </div>
+        </>
+      )}
+
+      {phase === 'handoff' && (
+        <HandoffScreen
+          nextPlayerName={players[currentIndex].name}
+          onStartTurn={handleStartTurn}
+          label={`PROGRAM · วางการ์ดคว่ำ ${program ? program.placedCount + 1 : 1}/${players.length}`}
+          actionText="เริ่มวางการ์ด"
+          note={program && program.placedCount === 0 && cardLog ? `รอบที่แล้ว: ${cardLog}` : ''}
+        />
+      )}
+
+      {!isScreenMode && (
+        <footer className="game-footer">
+          <span>
+            ROBO POSITION{' '}
+            <strong>
+              แถว {displayRobo.row + 1} · คอลัมน์ {displayRobo.col + 1}
+              {displayRobo.row === startPosition.row && displayRobo.col === startPosition.col
+                ? ' (START)'
+                : ''}
+            </strong>
+          </span>
+          <span>FACING <strong>{displayRobo.facing} {displayFacing.arrow}</strong></span>
+          <span>CRASH <strong>{crashCount} / {CRASH_LIMIT}</strong></span>
+        </footer>
+      )}
+    </main>
+  )
+}
+
+export default App

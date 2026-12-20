@@ -455,7 +455,9 @@ test("เทียบกับผู้ตรวจอิสระ 40,000 กร
       (id) =>
         id !== "magnet" &&
         !id.startsWith("booster") &&
-        !["shuffler", "reset", "blue-screen", "support", "protect"].includes(id),
+        !["shuffler", "reset", "blue-screen", "support", "protect"].includes(
+          id,
+        ),
     ),
   ];
   const seen = {
