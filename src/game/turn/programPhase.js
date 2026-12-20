@@ -25,11 +25,12 @@
 // หมายเหตุ: การเติมมือ/จั่ว Virus ปลายรอบ (drawEveryone) เป็นตัวแทนชั่วคราวของขั้น Draw ใน GDD หัวข้อ 25–26 จะทำเต็มใน M5.5
 
 import { MOVEMENT_HAND_SIZE } from "../cards/movementCards.js";
-import { VIRUS_HAND_SIZE } from "../cards/virusCards.js";
+import { VIRUS_HAND_SIZE, getVirusType } from "../cards/virusCards.js";
 import { refillHand, topUpHand } from "../cards/deck.js";
 import { isAttachableVirus } from "../viruses/virusPlay.js";
 import { getTurnOrder } from "../players.js";
 import { createExchange, getExchangePhase } from "./exchange.js";
+import { createHack, getHackPhase } from "./hack.js";
 import { endTurnAction, playCardAction } from "./turnActions.js";
 
 export function createProgram({ firstPlayerIndex, playerCount, step }) {
@@ -291,10 +292,27 @@ export function finishRevealAction(
 }
 
 // M5.3: ปิดขั้นแลกการ์ด (ต้องแลกเสร็จแล้ว) → ขั้นจั่ว (ตัวแทนย่อ: มือ Movement ว่างจั่ว 4 / Virus ครบ 2) → เริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก
-export function finishExchangeAction(game, { step, randomFn } = {}) {
+// M5.4: withHack: true = ยังไม่จั่ว ไม่เริ่มรอบใหม่ แต่เข้าขั้น Hack (patch.hack) แล้วไปปิดที่ finishHackAction (ค่าปกติ false = พฤติกรรมเดิม)
+export function finishExchangeAction(
+  game,
+  { step, randomFn, withHack = false } = {},
+) {
   const { exchange, cardState, virusState, players, firstPlayerIndex } = game;
   if (!exchange || !cardState || !virusState) return fail("no-exchange");
   if (getExchangePhase(exchange) !== "done") return fail("not-exchanged");
+  if (withHack) {
+    return {
+      ok: true,
+      patch: {
+        exchange: null,
+        hack: createHack({
+          firstPlayerIndex,
+          playerCount: players.length,
+          step,
+        }),
+      },
+    };
+  }
   const drawn = drawEveryone(cardState, virusState, players, randomFn);
   return {
     ok: true,
@@ -308,6 +326,35 @@ export function finishExchangeAction(game, { step, randomFn } = {}) {
         step,
       }),
       cardLog: [game.cardLog, ...drawn.events].filter(Boolean).join(" / "),
+    },
+  };
+}
+
+// M5.4: ปิดขั้น Hack (ทุกคนตัดสินใจครบแล้ว) → ขั้นจั่ว (Movement ว่างจั่ว 4 / Virus ต่ำกว่า 2 จั่วให้ครบ 2 คนที่ถือ ≥ 2 ใบไม่จั่ว) → Program รอบใหม่ที่ผู้เล่นคนแรก
+// ข้อความสรุป Hack (ใครใช้อะไรกับใคร) ต่อเข้า cardLog ของรอบใหม่
+export function finishHackAction(game, { step, randomFn } = {}) {
+  const { hack, cardState, virusState, players, firstPlayerIndex } = game;
+  if (!hack || !cardState || !virusState) return fail("no-hack");
+  if (getHackPhase(hack) !== "done") return fail("not-hacked");
+  const drawn = drawEveryone(cardState, virusState, players, randomFn);
+  const usedEvents = hack.uses.map(
+    (use) =>
+      `Hack: ${players[use.by].name} ใช้ ${getVirusType(use.typeId)?.label ?? use.typeId} กับ ${players[use.target].name}`,
+  );
+  return {
+    ok: true,
+    patch: {
+      cardState: drawn.cardState,
+      virusState: drawn.virusState,
+      hack: null,
+      program: createProgram({
+        firstPlayerIndex,
+        playerCount: players.length,
+        step,
+      }),
+      cardLog: [game.cardLog, ...usedEvents, ...drawn.events]
+        .filter(Boolean)
+        .join(" / "),
     },
   };
 }
