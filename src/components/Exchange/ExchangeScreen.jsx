@@ -3,7 +3,7 @@
 //   'keep-handoff' = The Protect ทำงาน: ส่งอุปกรณ์ให้ผู้เล่นที่ถึงคิวเลือกเก็บการ์ด (ใช้หน้าส่งอุปกรณ์เดิม ซ่อนข้อมูลคนก่อน)
 //   'keep'         = ผู้เล่นคนนั้นเลือกการ์ดที่ต้องเก็บ (ครบสิทธิ์พอดีจึงกดยืนยันได้) เห็นได้เฉพาะเขา
 //   'ready'        = ทุกคนเลือกเก็บครบแล้ว (หรือรอบนี้ไม่มี Protect) ดูร่วมกันได้ ไม่มีข้อมูลลับ กดแลกการ์ด
-//   'summary'      = แลกเสร็จแล้ว สรุปจำนวนใบ (ไม่บอกชื่อการ์ด) แล้วกดไปรอบใหม่
+//   'summary'      = แลกเสร็จแล้ว สรุปจำนวนใบ (ไม่บอกชื่อการ์ด) แล้วกดไปขั้น Hack (M5.4 ชุด B)
 // ไม่เพิ่ม CSS: ใช้คลาสเดิม (screen-card / step-label / screen-text / private-card / private-note / test-command-* / primary-button)
 import { getCardCommand } from '../../game/cards/movementCards.js'
 import { getExchangeRecipient } from '../../game/turn/exchange.js'
@@ -144,10 +144,10 @@ function ExchangeScreen({
           </p>
         ))}
       </div>
-      <p className="screen-text">กดต่อไปเพื่อจั่วเติมมือที่ว่าง แล้วเริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก</p>
+      <p className="screen-text">กดต่อไปเพื่อเข้าขั้น Hack (ทุกคนผ่านครบ) แล้วจึงจั่วเติมมือและเริ่ม Program รอบใหม่</p>
       <div className="screen-actions">
         <button className="primary-button" type="button" onClick={onFinish}>
-          จั่วเติมมือ · เริ่มรอบใหม่
+          ไปขั้น Hack
         </button>
       </div>
     </section>

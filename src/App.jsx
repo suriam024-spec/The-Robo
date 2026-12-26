@@ -7,6 +7,7 @@ import CardSettingsScreen from './components/Cards/CardSettingsScreen.jsx'
 import DevScenarioBanner from './components/Dev/DevScenarioBanner.jsx'
 import DevScenarioPanel from './components/Dev/DevScenarioPanel.jsx'
 import ExchangeScreen from './components/Exchange/ExchangeScreen.jsx'
+import HackScreen from './components/Hack/HackScreen.jsx'
 import HandoffScreen from './components/HandoffScreen/HandoffScreen.jsx'
 import ObstacleHandoffScreen from './components/HandoffScreen/ObstacleHandoffScreen.jsx'
 import ObstaclePlacementPanel from './components/Obstacles/ObstaclePlacementPanel.jsx'
@@ -50,6 +51,7 @@ import {
   VIRUS_HAND_SIZE,
   buildVirusDeck,
   canDealVirus,
+  getVirusType,
   validateVirusCounts,
 } from './game/cards/virusCards.js'
 import { createCardState, swapUnderDeck } from './game/cards/deck.js'
@@ -64,8 +66,16 @@ import {
   performExchangeAction,
 } from './game/turn/exchange.js'
 import {
+  getHackOptions,
+  getHackPhase,
+  nextHacker,
+  skipHackAction,
+  useHackAction as applyHackAction, // ตั้งชื่อใหม่: ชื่อขึ้นต้นด้วย use ทำให้ eslint เข้าใจว่าเป็น React Hook
+} from './game/turn/hack.js'
+import {
   createProgram,
   finishExchangeAction,
+  finishHackAction,
   finishRevealAction,
   getProgramPhase,
   nextPlacer,
@@ -73,6 +83,12 @@ import {
   revealNextAction,
 } from './game/turn/programPhase.js'
 import { getDirectionInfo } from './utils/describe.js'
+
+// ขั้นตอนบนหน้าจอของผู้เล่นที่ถึงคิว Hack (M5.4 ชุด B)
+// step: handoff → choose → target → (give → take) | confirm | (target-handoff → pick-virus) | pick-virus(ม้าโทรจัน) → spy (เฉพาะยอดสายลับ)
+function emptyHackUi() {
+  return { step: 'handoff', cardUid: null, targetIndex: null, giveUid: null, takeUid: null, pickUid: null, spy: null }
+}
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
 const COUNTS_STORAGE_KEY = 'therobo.movementCounts.v1' // Movement (M4.1)
@@ -158,6 +174,10 @@ function App() {
   const [keepSelection, setKeepSelection] = useState([])
   const [keeperReady, setKeeperReady] = useState(false)
 
+  // ขั้น Hack (M5.4 ชุด B): hack = สถานะขั้น Hack (game/turn/hack.js) / hackUi = ขั้นตอนบนหน้าจอของผู้เล่นที่ถึงคิว
+  const [hack, setHack] = useState(null)
+  const [hackUi, setHackUi] = useState(emptyHackUi)
+
   // Obstacle Setup (M3.2)
   const [obstacleHands, setObstacleHands] = useState([]) // มือที่เหลือของผู้เล่นแต่ละคน
   const [placedObstacles, setPlacedObstacles] = useState([])
@@ -194,6 +214,31 @@ function App() {
   const keepQuota = exchange && keeperIndex !== null ? getKeepQuota(exchange, keeperHand.length) : 0
   const exchangeStage =
     exchangePhase === 'keeping' ? (keeperReady ? 'keep' : 'keep-handoff') : exchangePhase === 'ready' ? 'ready' : 'summary'
+
+  // ขั้น Hack (M5.4 ชุด B): ผู้เล่นที่ถึงคิว / ตัวเลือกการ์ด Hack ในมือเขา / การ์ดที่เลือก / เป้าหมาย / รายการ Virus ที่ต้องเลือกส่ง
+  const hackPhase = getHackPhase(hack)
+  const hackerIndex = nextHacker(hack)
+  const hackReady = hackerIndex !== null && cardState && virusState
+  const hackOptions = hackReady ? getHackOptions(currentGame(), hackerIndex) : []
+  const hackCard = hackReady ? (virusState.hands[hackerIndex].find((item) => item.uid === hackUi.cardUid) ?? null) : null
+  const hackType = hackCard ? getVirusType(hackCard.typeId) : null
+  const hackSelected = hackCard
+    ? { cardUid: hackCard.uid, typeId: hackCard.typeId, label: hackType?.label ?? hackCard.typeId, summary: hackType?.summary ?? '' }
+    : null
+  const hackOption = hackOptions.find((item) => item.cardUid === hackUi.cardUid) ?? null
+  const hackTargets = hackOption ? hackOption.targets.map((index) => ({ index, name: players[index].name })) : []
+  const hackTargetName = hackUi.targetIndex !== null ? players[hackUi.targetIndex].name : ''
+  const hackSendVirus = hackCard?.typeId === 'send-virus'
+  const hackPickList =
+    hackReady && hackUi.targetIndex !== null
+      ? hackSendVirus
+        ? virusState.hands[hackUi.targetIndex]
+        : virusState.hands[hackerIndex].filter((item) => item.uid !== hackUi.cardUid)
+      : []
+  const hackStage = hackUi.step === 'spy' ? 'spy' : hackPhase === 'done' ? 'summary' : hackUi.step
+  const hackCanBack =
+    ['target', 'give', 'take', 'confirm'].includes(hackUi.step) ||
+    (hackUi.step === 'pick-virus' && hackCard?.typeId === 'trojan-horse')
 
   // ผู้เล่นที่กำลังวาง Obstacle (เรียงตามลำดับตาเริ่มจากผู้เล่นคนแรก)
   const inObstaclePhase = phase === 'obstacle' || phase === 'obstacle-handoff'
@@ -277,6 +322,8 @@ function App() {
     setProtectCount(0)
     setKeepSelection([])
     setKeeperReady(false)
+    setHack(null)
+    setHackUi(emptyHackUi())
   }
 
   // เล่นการ์ด Movement จากมือผู้เล่นปัจจุบัน: การ์ดไปกองทิ้ง แล้วเดินตามคำสั่งของการ์ด (ตาละ 1 ใบ)
@@ -303,6 +350,7 @@ function App() {
       program,
       protectCount,
       exchange,
+      hack,
       cardLog,
     }
   }
@@ -328,6 +376,7 @@ function App() {
     program: setProgram,
     exchange: setExchange,
     protectCount: setProtectCount,
+    hack: setHack,
   }
   function applyTurnPatch(patch) {
     for (const [key, value] of Object.entries(patch)) turnSetters[key](value)
@@ -345,6 +394,7 @@ function App() {
     setSelectedCardUid(null)
     setExchange(null)
     setProtectCount(0)
+    setHack(null)
   }
 
   // เลือก/ยกเลิกเลือก Movement ที่จะวางคว่ำ (ยังไม่วางจริงจนกว่าจะกดยืนยัน)
@@ -562,6 +612,8 @@ function App() {
     setProtectCount(0)
     setKeepSelection([])
     setKeeperReady(false)
+    setHack(null)
+    setHackUi(emptyHackUi())
     setTurnActive(false)
     hidePrivateInfo()
     setActiveScenario(scenario)
@@ -659,11 +711,83 @@ function App() {
     if (out.ok) applyTurnPatch(out.patch)
   }
 
-  // ปิดขั้นแลก: จั่วเติมมือ + Program รอบใหม่ที่ผู้เล่นคนแรก (ส่งอุปกรณ์ให้ผู้เล่นคนแรกวางการ์ด)
+  // ปิดขั้นแลก: เข้าขั้น Hack (M5.4: ยังไม่จั่ว ทุกคนผ่านขั้น Hack ก่อน แล้ว handleFinishHack จะจั่วและเริ่มรอบใหม่)
   function handleFinishExchange() {
-    const out = finishExchangeAction(currentGame(), { step: turnDirectionInfo.step })
+    const out = finishExchangeAction(currentGame(), { step: turnDirectionInfo.step, withHack: true })
     if (!out.ok) return
     applyTurnPatch(out.patch)
+    setHackUi(emptyHackUi())
+    setTurnActive(false)
+    setSelectedCardUid(null)
+    hidePrivateInfo()
+    setPhase('hack')
+  }
+
+  // ขั้น Hack (M5.4 ชุด B): ทุกคนผ่านตามลำดับตา (ส่งอุปกรณ์ → ดูการ์ด Hack → ใช้หรือข้าม) ใช้ครบ/ข้ามครบทุกคนแล้วขึ้นหน้าสรุป
+  function handleHackStart() {
+    setHackUi({ ...emptyHackUi(), step: 'choose' })
+  }
+
+  function handleHackChooseCard(cardUid) {
+    setHackUi({ ...emptyHackUi(), step: 'target', cardUid })
+  }
+
+  function handleHackSkip() {
+    const out = skipHackAction(currentGame())
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setHackUi(emptyHackUi())
+  }
+
+  function handleHackBack() {
+    setHackUi((ui) => {
+      if (ui.step === 'target') return { ...emptyHackUi(), step: 'choose' }
+      if (ui.step === 'take') return { ...ui, step: 'give', takeUid: null }
+      return { ...ui, step: 'target', targetIndex: null, giveUid: null, takeUid: null, pickUid: null } // give / confirm / pick-virus(ม้าโทรจัน)
+    })
+  }
+
+  function handleHackChooseTarget(targetIndex) {
+    const next = { ...hackUi, targetIndex, giveUid: null, takeUid: null, pickUid: null }
+    if (hackCard?.typeId === 'i-take') setHackUi({ ...next, step: 'give' })
+    else if (hackCard?.typeId === 'send-virus') setHackUi({ ...next, step: 'target-handoff' })
+    else if (hackCard?.typeId === 'trojan-horse') setHackUi({ ...next, step: 'pick-virus' })
+    else setHackUi({ ...next, step: 'confirm' }) // swap-with-me / swap-with-me-now / super-spy
+  }
+
+  function applyHackUse(params) {
+    const actorName = players[hackerIndex].name
+    const out = applyHackAction(currentGame(), params)
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    if (out.reveal) {
+      setHackUi({ ...emptyHackUi(), step: 'spy', spy: { actorName, targetIndex: out.reveal.targetIndex } })
+    } else {
+      setHackUi(emptyHackUi())
+    }
+  }
+
+  // ปุ่มยืนยันของแต่ละขั้น: give → take (ยังไม่ใช้) / take, confirm, pick-virus → ใช้ Hack จริง / spy → รับทราบแล้วส่งต่อ
+  function handleHackConfirm() {
+    if (hackUi.step === 'give') {
+      setHackUi({ ...hackUi, step: 'take', takeUid: null })
+    } else if (hackUi.step === 'take') {
+      applyHackUse({ cardUid: hackUi.cardUid, targetIndex: hackUi.targetIndex, giveUid: hackUi.giveUid, takeUid: hackUi.takeUid })
+    } else if (hackUi.step === 'confirm') {
+      applyHackUse({ cardUid: hackUi.cardUid, targetIndex: hackUi.targetIndex })
+    } else if (hackUi.step === 'pick-virus') {
+      applyHackUse({ cardUid: hackUi.cardUid, targetIndex: hackUi.targetIndex, virusUid: hackUi.pickUid })
+    } else if (hackUi.step === 'spy') {
+      setHackUi(emptyHackUi())
+    }
+  }
+
+  // ปิดขั้น Hack: จั่วเติมมือ + Program รอบใหม่ที่ผู้เล่นคนแรก (ส่งอุปกรณ์ให้ผู้เล่นคนแรกวางการ์ด)
+  function handleFinishHack() {
+    const out = finishHackAction(currentGame(), { step: turnDirectionInfo.step })
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setHackUi(emptyHackUi())
     setCurrentIndex(firstPlayerIndex)
     setTurnActive(false)
     setSelectedCardUid(null)
@@ -688,6 +812,7 @@ function App() {
     phase === 'direction' ||
     phase === 'handoff' ||
     phase === 'exchange' ||
+    phase === 'hack' ||
     phase === 'obstacle-handoff' ||
     phase === 'card-settings'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
@@ -876,6 +1001,40 @@ function App() {
           onConfirmKeep={handleConfirmKeep}
           onPerform={handlePerformExchange}
           onFinish={handleFinishExchange}
+        />
+      )}
+
+      {phase === 'hack' && hack && (
+        <HackScreen
+          stage={hackStage}
+          players={players}
+          hackNumber={Math.min(hack.decidedCount + 1, players.length)}
+          hackerName={hackUi.step === 'spy' ? hackUi.spy.actorName : hackerIndex !== null ? players[hackerIndex].name : ''}
+          options={hackOptions}
+          virusHand={hackReady ? virusState.hands[hackerIndex] : []}
+          selected={hackSelected}
+          targets={hackTargets}
+          targetName={hackUi.step === 'spy' ? players[hackUi.spy.targetIndex].name : hackTargetName}
+          myHand={hackReady ? cardState.hands[hackerIndex] : []}
+          theirHand={hackReady && hackUi.targetIndex !== null ? cardState.hands[hackUi.targetIndex] : []}
+          giveUid={hackUi.giveUid}
+          takeUid={hackUi.takeUid}
+          pickerName={hackSendVirus ? hackTargetName : hackerIndex !== null ? players[hackerIndex].name : ''}
+          pickList={hackPickList}
+          pickUid={hackUi.pickUid}
+          spyMission={hackUi.spy ? players[hackUi.spy.targetIndex].mission : ''}
+          uses={hack.uses}
+          onStart={handleHackStart}
+          onChooseCard={handleHackChooseCard}
+          onSkip={handleHackSkip}
+          onBack={hackCanBack ? handleHackBack : undefined}
+          onChooseTarget={handleHackChooseTarget}
+          onChooseGive={(uid) => setHackUi({ ...hackUi, giveUid: uid })}
+          onChooseTake={(uid) => setHackUi({ ...hackUi, takeUid: uid })}
+          onChoosePick={(uid) => setHackUi({ ...hackUi, pickUid: uid })}
+          onConfirm={handleHackConfirm}
+          onTargetStart={() => setHackUi({ ...hackUi, step: 'pick-virus' })}
+          onFinish={handleFinishHack}
         />
       )}
 

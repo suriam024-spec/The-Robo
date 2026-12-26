@@ -2,8 +2,9 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M5.3 ชุด B: ขั้นแลกการ์ด + The Protect)
-// สถานการณ์ของ M5.2 (น็อตหลุด) อยู่ใน commit 4a97c92 / M5.1 (ขั้น Program) ใน beaeaf1 / งานเล็ก (ป้าย Obstacle) ใน da085da / M4.4c ใน 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee
+// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M5.4 ชุด B: ขั้น Hack)
+// สถานการณ์ของ M5.3 ชุด B (แลกการ์ด/Protect) อยู่ใน commit 4b03eef (ก่อนลบสคริปต์ที่ติดมา 5b1444c) / M5.2 (น็อตหลุด) ใน 4a97c92 / M5.1 (ขั้น Program) ใน beaeaf1
+// งานเล็ก (ป้าย Obstacle) ใน da085da / M4.4c ใน 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee
 // M4.3 กลุ่ม 3 ใน b1dc8ab / กลุ่ม 2 ใน d89ea14 / กลุ่ม 1 ใน 22abc4d (M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
 //
 // พิกัดที่เขียนในข้อความนับจาก 1 (แถว 1 = บนสุด) ตรงกับที่แสดงบนหน้าจอ
@@ -25,13 +26,9 @@ const DEFAULT_MOVEMENT_CARDS = {
 const DEFAULT_VIRUS_HAND = ["broken-leg", "anti-virus"];
 const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
-const EX_VIRUS = {
-  hands: [["broken-leg", "anti-virus"], ["broken-leg", "anti-virus"], ["broken-leg", "anti-virus"]],
-  drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg"],
-  discardPile: [],
-};
-// มือของ 3 คน: ใบแรกเป็น Walk ทุกคน (ไว้วางคว่ำ) ส่วนอีก 3 ใบแต่ละคนไม่เหมือนกัน เพื่อดูว่าหลังแลกใบไหนมาจากใคร
-const EX_CARDS = {
+// มือ Movement ของ 3 คน: ใบแรกเป็น Walk ทุกคน (ไว้วางคว่ำ) ส่วนอีก 3 ใบแต่ละคนไม่เหมือนกัน
+// หลังเล่นรอบแรกและแลกการ์ด (ไม่มี Protect) มือจะเป็น: Player 1 = Turn Right, Turn Right+, Walk++ / Player 2 = Turn Left+, Turn Right++, Walk+ / Player 3 = Walk+, Turn Left, Turn Around
+const HK_CARDS = {
   hands: [
     ["walk", "walk-plus", "turn-left", "turn-around"],
     ["walk", "turn-right", "turn-right-plus", "walk-plus-plus"],
@@ -40,75 +37,105 @@ const EX_CARDS = {
   drawPile: ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"],
   discardPile: [],
 };
+const HK_PLAY_STEPS =
+  "เล่นรอบแรกให้จบ: Player 1, 2, 3 วาง Walk (ใบแรก) คว่ำ → เปิดทีละคน → จบรอบ → หน้าแลกการ์ด กด แลกการ์ด แล้วกด ไปขั้น Hack";
 
 export const DEV_SCENARIOS = [
   {
-    id: "exchange-plain",
-    title: "1. แลกการ์ดธรรมดา (ไม่มี Protect)",
+    id: "hack-i-take-spy",
+    title: "1. ฉันขอละนะ + ยอดสายลับ (+ ข้าม)",
     summary:
-      "ทุกคนวาง Walk แล้วเปิดครบ → ขึ้นหน้าแลกการ์ด: A ส่งให้ C, B ส่งให้ A, C ส่งให้ B (ใช้ผู้เล่น 3 คนแรก)",
+      "Player 1 มี ฉันขอละนะ / Player 2 ไม่มี Hack / Player 3 มี ยอดสายลับ (ใช้ผู้เล่น 3 คนแรก)",
     playerCount: 3,
     boardSize: 9,
     robo: { row: 4, col: 2, facing: "RIGHT" },
     obstacles: [],
-    cards: EX_CARDS,
-    virus: EX_VIRUS,
+    cards: HK_CARDS,
+    virus: {
+      hands: [
+        ["i-take", "broken-leg"],
+        ["broken-leg", "anti-virus"],
+        ["super-spy", "broken-leg"],
+      ],
+      drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg", "broken-leg", "broken-leg"],
+      discardPile: [],
+    },
     steps: [
-      "Player 1, 2, 3 ตามลำดับ: เริ่มวางการ์ด → เปิด Hand → เลือก Walk (ใบแรก) → ยืนยันวางการ์ดคว่ำ (ไม่แนบ Virus)",
-      "กด เปิดการ์ดของ Player 1 → จบตา → เปิดของ Player 2 → จบตา → เปิดของ Player 3 → กด จบรอบ · เริ่มรอบใหม่",
-      "ขึ้นหน้า แลกการ์ด: อ่านรายการ ใครส่งให้ใคร → กด แลกการ์ด → ดูหน้าสรุป → กด จั่วเติมมือ · เริ่มรอบใหม่",
-      "ส่งเครื่องให้ Player 1 → เริ่มวางการ์ด → เปิด Hand ดูมือใหม่",
+      HK_PLAY_STEPS,
+      "Player 1: ฉันคือ Player 1 · ดูการ์ด Hack → เลือก ฉันขอละนะ → Player 2 → เลือก Turn Right → ต่อไป → เลือก Walk+ → ยืนยันสลับการ์ด",
+      "Player 2 (ไม่มี Hack): ฉันคือ Player 2 → ดูหน้าเลือก → กด ไม่ใช้ Hack · ส่งต่อ",
+      "Player 3: เลือก ยอดสายลับ → Player 1 → ยืนยันใช้ Hack → ดู Mission → รับทราบ · ส่งต่อ",
+      "หน้าสรุป → กด จั่วเติมมือ · เริ่มรอบใหม่ → ส่งเครื่องให้ Player 1 → เริ่มวางการ์ด → เปิด Hand ดูมือใหม่",
     ],
     expect: [
-      "ข้อ 2: Robo ไป แถว 5 · คอลัมน์ 4, 5, 6 ตามลำดับ (เดิน 1 ช่องต่อใบ ไม่ชนอะไร) จากนั้นขึ้นหน้า EXCHANGE · แลกการ์ด ทันที (ไม่มีหน้าเลือกเก็บ เพราะไม่มี The Protect)",
-      "ข้อ 3: รายการ Player 1 → Player 3 / Player 2 → Player 1 / Player 3 → Player 2 / หน้าสรุปทุกคน ส่ง 3 ใบ · เก็บไว้ 0 ใบ · ได้รับ 3 ใบ (ไม่บอกชื่อการ์ด)",
-      "ข้อ 4: หน้าส่งเครื่องมีข้อความ รอบที่แล้ว: แลกการ์ด ... ส่งต่อรวม 9 ใบ / มือ Player 1 มี 3 ใบ คือ Turn Right, Turn Right+, Walk++ (ของ Player 2 เดิม) / ถ้าดู Player 2 จะได้ Turn Left+, Turn Right++, Walk+ (ของ Player 3) / Player 3 จะได้ Walk+, Turn Left, Turn Around (ของ Player 1) ทุกคนมือเท่ากัน 3 ใบ",
+      "ข้อ 2: หน้าเลือกของ Player 1 มี ฉันขอละนะ (กดได้) กับ ขาหัก (เทา กดไม่ได้) / หลังเลือกเป้าหมาย เห็นมือของ Player 1 (Turn Right, Turn Right+, Walk++) แล้วต่อด้วยมือของ Player 2 (Turn Left+, Turn Right++, Walk+) ปุ่มยืนยันกดไม่ได้จนกว่าจะเลือก 1 ใบ",
+      "ข้อ 3: หน้าของ Player 2 หน้าตาเหมือนของ Player 1 ทุกอย่าง (หัวข้อ ใช้ Hack หรือไม่ / มือ Virus 2 ใบ ขาหัก กับ แอนตี้ไวรัส เป็นสีเทา ใช้ไม่ได้ / ปุ่ม ไม่ใช้ Hack · ส่งต่อ)",
+      "ข้อ 4: Mission ของ Player 1 ที่เห็นคือ หุ่นยนต์ตกแมพ 2 ครั้ง (ข้อมูลทดสอบชั่วคราว) ข้อความบอกว่าเห็นได้เฉพาะ Player 3",
+      "ข้อ 5: สรุปสาธารณะ 2 บรรทัด Player 1 ใช้ ฉันขอละนะ กับ Player 2 / Player 3 ใช้ ยอดสายลับ กับ Player 1 (ไม่บอกว่าแลกใบอะไร) / มือ Player 1 = Turn Right+, Walk++, Walk+ (ได้ Walk+ มาแทน Turn Right) / ทุกคนมี Virus 2 ใบ (Player 1 และ 3 จั่วเติมที่ใช้ไป) และหน้าส่งเครื่องมีข้อความ รอบที่แล้ว ... Hack: Player 1 ใช้ ฉันขอละนะ ...",
     ],
   },
   {
-    id: "exchange-protect",
-    title: "2. The Protect: ทุกคนต้องเก็บการ์ด 1 ใบ",
+    id: "hack-trojan",
+    title: "2. ม้าโทรจัน: Virus เกิน 2 ใบ ไม่จั่วเพิ่ม",
     summary:
-      "Player 1 เดิน Walk ไปหยุดบน The Protect (แถว 5 · คอลัมน์ 6) → ปลายรอบทุกคนต้องเก็บ Movement 1 ใบ ใบที่เหลือถูกส่งต่อ (ใช้ผู้เล่น 3 คนแรก)",
+      "Player 1 ส่ง Virus ให้ Player 2 ด้วย ม้าโทรจัน แล้ว Player 2 ถือ 3 ใบ ส่วน Player 1 เหลือ 0 ใบ จั่ว 2 ใบ (ใช้ผู้เล่น 3 คนแรก)",
     playerCount: 3,
     boardSize: 9,
-    robo: { row: 4, col: 4, facing: "RIGHT" },
-    obstacles: [{ typeId: "protect", row: 4, col: 5 }],
-    cards: EX_CARDS,
-    virus: EX_VIRUS,
-    steps: [
-      "Player 1, 2, 3 ตามลำดับ: เริ่มวางการ์ด → เปิด Hand → เลือก Walk (ใบแรก) → ยืนยันวางการ์ดคว่ำ",
-      "กด เปิดการ์ดของ Player 1 (ดูข้อความ The Protect ทำงาน) → จบตา → เปิดของ Player 2 → จบตา → เปิดของ Player 3 → กด จบรอบ · เริ่มรอบใหม่",
-      "ขึ้นหน้าส่งอุปกรณ์ให้ Player 1 → กดรับ → ลองกด ยืนยัน ตอนยังไม่ได้เลือกการ์ด (กดไม่ได้) → เลือก Turn Left → ยืนยัน",
-      "Player 2: เลือก Walk++ → ยืนยัน / Player 3: เลือก Walk+ → ยืนยัน (ทุกคนต้องเลือก 1 ใบพอดี ไม่เก็บเลยไม่ได้ เลือกเกิน 1 ใบไม่ได้)",
-      "ขึ้นหน้า แลกการ์ด → กด แลกการ์ด → ดูหน้าสรุป → กด จั่วเติมมือ · เริ่มรอบใหม่ → ส่งเครื่องให้ Player 1 เปิด Hand ดู",
-    ],
-    expect: [
-      "ข้อ 2: เปิด Player 1 Robo ไป แถว 5 · คอลัมน์ 6 มีข้อความ The Protect ทำงาน (ทุกคนต้องเก็บการ์ดเดินจากมือไว้ 1 ใบ) / Player 2 และ 3 ไป คอลัมน์ 7 และ 8 ตามลำดับ",
-      "ข้อ 3: หัวข้อ EXCHANGE · The Protect · เลือกเก็บการ์ด 1/3 และ \"เลือกการ์ดที่จะเก็บไว้ 1 ใบ\" มือมี 3 ใบ (Walk+, Turn Left, Turn Around) ปุ่มยืนยันเขียนว่า เลือกให้ครบ 1 ใบก่อน จนกว่าจะเลือก 1 ใบ",
-      "ข้อ 4: หลัง Player 1 ยืนยัน จะขึ้นหน้าส่งอุปกรณ์ให้ Player 2 ก่อน (ซ่อนมือคนก่อน) แต่ละคนเห็นมือตัวเองเท่านั้น (Player 2: Turn Right, Turn Right+, Walk++ / Player 3: Turn Left+, Turn Right++, Walk+)",
-      "ข้อ 5: สรุปทุกคน ส่ง 2 ใบ · เก็บไว้ 1 ใบ · ได้รับ 2 ใบ / มือใหม่ของ Player 1 = Turn Left (ที่เก็บ) + Turn Right, Turn Right+ (ของ Player 2) ทุกคนมือเท่ากัน 3 ใบ",
-    ],
-  },
-  {
-    id: "exchange-crash",
-    title: "3. Crash กลางรอบ แล้วแลกการ์ดต่อ",
-    summary:
-      "Player 1 เดิน Walk ตกขอบกระดาน (Crash) → รอบจบทันที Player 2 และ 3 ถูกข้าม แต่ปลายรอบยังต้องแลกการ์ด (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 8, facing: "RIGHT" },
+    robo: { row: 4, col: 2, facing: "RIGHT" },
     obstacles: [],
-    cards: EX_CARDS,
-    virus: EX_VIRUS,
+    cards: HK_CARDS,
+    virus: {
+      hands: [
+        ["trojan-horse", "broken-leg"],
+        ["anti-virus", "broken-leg"],
+        ["broken-leg", "broken-leg"],
+      ],
+      drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg", "broken-leg", "broken-leg"],
+      discardPile: [],
+    },
     steps: [
-      "Player 1, 2, 3 ตามลำดับ: เริ่มวางการ์ด → เปิด Hand → เลือก Walk (ใบแรก) → ยืนยันวางการ์ดคว่ำ",
-      "กด เปิดการ์ดของ Player 1 (Robo ตกกระดาน) → กด จบรอบ · ข้ามผู้เล่นที่เหลือ",
-      "ขึ้นหน้า แลกการ์ด → กด แลกการ์ด → ดูหน้าสรุป → กด จั่วเติมมือ · เริ่มรอบใหม่",
+      HK_PLAY_STEPS,
+      "Player 1: ฉันคือ Player 1 · ดูการ์ด Hack → เลือก ม้าโทรจัน → Player 2 → เลือก ขาหัก → ยืนยันส่ง Virus",
+      "Player 2 และ Player 3: ฉันคือ ... → กด ไม่ใช้ Hack · ส่งต่อ",
+      "หน้าสรุป → จั่วเติมมือ · เริ่มรอบใหม่ → Player 1 เริ่มวางการ์ด → เปิด Hand ดู Virus แล้ววางการ์ดใบใดก็ได้ → Player 2 เริ่มวางการ์ด → เปิด Hand ดู Virus",
     ],
     expect: [
-      "ข้อ 2: Crash 1 / 3 Robo กลับ Starting Point / Player 2 และ 3 ไม่ได้เปิดการ์ด (ใบ Walk ที่วางไว้กลับกองทิ้ง) แล้วขึ้นหน้า EXCHANGE · แลกการ์ด เหมือนรอบปกติ (ไม่มี Protect จึงไม่มีหน้าเลือกเก็บ)",
-      "ข้อ 3: หน้าสรุปทุกคน ส่ง 3 ใบ · เก็บไว้ 0 ใบ · ได้รับ 3 ใบ / หน้าส่งเครื่องรอบใหม่มีข้อความ รอบที่แล้ว: แลกการ์ด ... ส่งต่อรวม 9 ใบ / มือ Player 1 = Turn Right, Turn Right+, Walk++ ทุกคนมือเท่ากัน 3 ใบ (Player 2 และ 3 วางการ์ดไปแล้วเหมือนกัน แค่ไม่ได้เปิด)",
+      "ข้อ 2: หน้าเลือก Virus ของม้าโทรจัน มีเฉพาะ ขาหัก (ไม่มีม้าโทรจันตัวเองให้เลือก) ปุ่มยืนยันกดไม่ได้จนกว่าจะเลือก / มี ← กลับ",
+      "ข้อ 3: สรุปสาธารณะ 1 บรรทัด Player 1 ใช้ ม้าโทรจัน กับ Player 2",
+      "ข้อ 4: Player 1 มี Virus 2 ใบ (ขาหัก 2 ใบ ที่จั่วใหม่ เพราะใช้ม้าโทรจันและส่งอีก 1 ใบไปจนเหลือ 0) / Player 2 มี Virus 3 ใบ (แอนตี้ไวรัส, ขาหัก, ขาหัก) ไม่จั่วเพิ่ม และไม่ถูกตัดทิ้ง",
+    ],
+  },
+  {
+    id: "hack-swap-send",
+    title: "3. เปลี่ยนกับฉันซะ + ส่งไวรัสมา",
+    summary:
+      "Player 1 เปลี่ยนกับฉันซะ กับ Player 2 แล้ว Player 3 ใช้ ส่งไวรัสมา กับ Player 2 ให้ Player 2 เลือก Virus ส่งให้ (Player 2 ไม่มี Hack) (ใช้ผู้เล่น 3 คนแรก)",
+    playerCount: 3,
+    boardSize: 9,
+    robo: { row: 4, col: 2, facing: "RIGHT" },
+    obstacles: [],
+    cards: HK_CARDS,
+    virus: {
+      hands: [
+        ["swap-with-me-now", "anti-virus"],
+        ["broken-leg", "broken-leg"],
+        ["send-virus", "broken-leg"],
+      ],
+      drawPile: ["broken-leg", "broken-leg", "broken-leg", "broken-leg", "broken-leg", "broken-leg"],
+      discardPile: [],
+    },
+    steps: [
+      HK_PLAY_STEPS,
+      "Player 1: ฉันคือ Player 1 · ดูการ์ด Hack → เลือก เปลี่ยนกับฉันซะ → Player 2 → ยืนยันใช้ Hack",
+      "Player 2: ฉันคือ Player 2 → ดูหน้าเลือก (มือ Virus เปลี่ยนไปแล้ว) → กด ไม่ใช้ Hack · ส่งต่อ",
+      "Player 3: เลือก ส่งไวรัสมา → Player 2 → (ขึ้นหน้าส่งอุปกรณ์ให้ Player 2) ฉันคือ Player 2 · เลือก Virus → เลือก Virus → ยืนยันส่ง Virus",
+      "หน้าสรุป → จั่วเติมมือ · เริ่มรอบใหม่ → ส่งเครื่องให้ Player 1 → เริ่มวางการ์ด → เปิด Hand ดูมือใหม่",
+    ],
+    expect: [
+      "ข้อ 2: หน้ายืนยันบอก สลับ Movement ทั้งมือ และ Virus ทั้งมือ (หลังหักใบที่ใช้) กับ Player 2 และมี ← กลับ",
+      "ข้อ 3: Player 2 มี Virus 1 ใบ คือ แอนตี้ไวรัส (ได้จาก Player 1 ตอนสลับ) ใช้ไม่ได้ / Player 2 ไม่มี Hack แต่หน้าตาเหมือนคนอื่น",
+      "ข้อ 4: หลังเลือกเป้าหมาย ขึ้นหน้าส่งอุปกรณ์ให้ Player 2 (Player 3 ไม่เห็นมือของ Player 2) / Player 2 เห็นหัวข้อ เลือก Virus 1 ใบที่จะส่ง และข้อความ ส่งไปให้ Player 3 / รายการมีเฉพาะ แอนตี้ไวรัส ปุ่มยืนยันกดไม่ได้จนกว่าจะเลือก (ไม่มี ← กลับ เพราะนี่คือหน้าของ Player 2)",
+      "ข้อ 5: สรุปสาธารณะ 2 บรรทัด Player 1 ใช้ เปลี่ยนกับฉันซะ กับ Player 2 / Player 3 ใช้ ส่งไวรัสมา กับ Player 2 / มือ Player 1 = Turn Left+, Turn Right++, Walk+ (ได้จาก Player 2 ตอนสลับ) / Virus: Player 1 = ขาหัก 2 ใบ (ได้จาก Player 2) / Player 2 เหลือ 0 ใบ จั่วใหม่ 2 ใบ / Player 3 = ขาหัก + แอนตี้ไวรัส (ได้จาก Player 2)",
     ],
   },
 ];
