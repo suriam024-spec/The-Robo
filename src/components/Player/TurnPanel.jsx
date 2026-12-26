@@ -41,7 +41,6 @@ function TurnPanel({
   virusHand,
   virusDrawCount,
   virusDiscardCount,
-  virusSwapped,
   virusPlay,
   boostBuff = 0,
   roundForcedEnd = false,
@@ -58,7 +57,6 @@ function TurnPanel({
   onStartTurn,
   onToggleHand,
   onToggleMission,
-  onSwapVirus,
   onToggleAttachVirus,
   onChooseWarp,
   onEndTurn,
@@ -67,9 +65,6 @@ function TurnPanel({
   const currentPlayer = players[currentIndex]
   const isReveal = stage === 'reveal'
   const isChoosingWarp = Boolean(pendingWarp)
-  // สลับ Virus ใต้กองได้ตาละ 1 ครั้ง และเฉพาะตอนมี Virus ครบ 2 ใบ (V3)
-  const virusHandFull = virusHand.length >= VIRUS_HAND_SIZE
-  const canSwapVirus = virusHandFull && !virusSwapped
   // Virus ที่แนบกับ Movement ของตานี้ (ถ้ามี) — ใช้แสดงข้อความเตือนใต้การ์ด Movement
   const attachedCard = virusHand.find((item) => item.uid === attachedVirusUid) ?? null
   const attachedType = attachedCard ? getVirusType(attachedCard.typeId) : null
@@ -249,7 +244,7 @@ function TurnPanel({
               </div>
               {virusHand.length === 0 ? (
                 <p className="private-note">
-                  มือ Virus ว่าง จะจั่วให้ครบ {VIRUS_HAND_SIZE} ใบเมื่อจบตา
+                  มือ Virus ว่าง จะจั่วให้ครบ {VIRUS_HAND_SIZE} ใบเมื่อจบรอบ
                 </p>
               ) : (
                 <ul className="card-row">
@@ -277,26 +272,12 @@ function TurnPanel({
                         ) : (
                           <p className="private-note">ยังใช้งานไม่ได้ (ผลของการ์ดนี้ยังไม่ได้ทำ)</p>
                         )}
-                        <button
-                          className="secondary-button"
-                          type="button"
-                          disabled={!canSwapVirus}
-                          onClick={() => onSwapVirus(card.uid)}
-                        >
-                          ใต้กอง + จั่วใหม่
-                        </button>
                       </li>
                     )
                   })}
                 </ul>
               )}
-              <p className="private-note">
-                {virusSwapped
-                  ? 'สลับ Virus ใต้กองแล้วในตานี้ (ตาละ 1 ครั้ง)'
-                  : virusHandFull
-                    ? 'สลับ Virus 1 ใบไปไว้ใต้กอง แล้วจั่วใบบนสุดมาแทนได้ตาละ 1 ครั้ง'
-                    : `สลับใต้กองได้เฉพาะตอนมี Virus ครบ ${VIRUS_HAND_SIZE} ใบ`}
-              </p>
+              <p className="private-note">สลับ Virus ใต้กองทำในขั้นจั่ว Virus ปลายรอบ (หลัง Hack) ไม่ใช่ตอนวางการ์ด</p>
             </div>
           )}
 

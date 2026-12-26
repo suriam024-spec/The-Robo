@@ -8,6 +8,7 @@ import DevScenarioBanner from './components/Dev/DevScenarioBanner.jsx'
 import DevScenarioPanel from './components/Dev/DevScenarioPanel.jsx'
 import ExchangeScreen from './components/Exchange/ExchangeScreen.jsx'
 import HackScreen from './components/Hack/HackScreen.jsx'
+import DrawScreen from './components/Draw/DrawScreen.jsx'
 import HandoffScreen from './components/HandoffScreen/HandoffScreen.jsx'
 import ObstacleHandoffScreen from './components/HandoffScreen/ObstacleHandoffScreen.jsx'
 import ObstaclePlacementPanel from './components/Obstacles/ObstaclePlacementPanel.jsx'
@@ -54,7 +55,7 @@ import {
   getVirusType,
   validateVirusCounts,
 } from './game/cards/virusCards.js'
-import { createCardState, swapUnderDeck } from './game/cards/deck.js'
+import { createCardState } from './game/cards/deck.js'
 import { createVirusState, isAttachableVirus } from './game/viruses/virusPlay.js'
 import { createDefaultSetupPlayers, getTurnOrder } from './game/players.js'
 import { chooseWarpAction } from './game/turn/turnActions.js'
@@ -66,6 +67,13 @@ import {
   performExchangeAction,
 } from './game/turn/exchange.js'
 import {
+  canSwapVirus,
+  getDrawPhase,
+  nextDrawer,
+  skipDrawAction,
+  swapVirusAction,
+} from './game/turn/draw.js'
+import {
   getHackOptions,
   getHackPhase,
   nextHacker,
@@ -74,6 +82,7 @@ import {
 } from './game/turn/hack.js'
 import {
   createProgram,
+  finishDrawAction,
   finishExchangeAction,
   finishHackAction,
   finishRevealAction,
@@ -88,6 +97,11 @@ import { getDirectionInfo } from './utils/describe.js'
 // step: handoff → choose → target → (give → take) | confirm | (target-handoff → pick-virus) | pick-virus(ม้าโทรจัน) → spy (เฉพาะยอดสายลับ)
 function emptyHackUi() {
   return { step: 'handoff', cardUid: null, targetIndex: null, giveUid: null, takeUid: null, pickUid: null, spy: null }
+}
+
+// ขั้นตอนบนหน้าจอของผู้เล่นที่ถึงคิวขั้นจั่ว Virus (M5.5 ชุด B): handoff → choose → (สลับแล้ว) result
+function emptyDrawUi() {
+  return { step: 'handoff', cardUid: null, result: null }
 }
 
 // จำค่าจำนวนการ์ดที่ตั้งไว้ในเบราว์เซอร์นี้ (ถ้าอ่านไม่ได้หรือค่าไม่ผ่านการตรวจ ใช้ค่าเริ่มต้น)
@@ -155,7 +169,8 @@ function App() {
   // Virus Cards (M4.2): จำนวนต่อชนิดที่ตั้งจากหน้า Setup, สถานะกอง/มือ Virus, สลับใต้กองตานี้แล้วหรือยัง (ตาละ 1 ครั้ง)
   const [virusCounts, setVirusCounts] = useState(loadVirusCounts)
   const [virusState, setVirusState] = useState(null) // { drawPile, discardPile, hands } (null ก่อนเริ่มเกม)
-  const [virusSwapped, setVirusSwapped] = useState(false)
+  // ปุ่มสลับ Virus ใต้กองใน Program ถูกเอาออกแล้ว (ย้ายไปขั้นจั่ว Virus M5.5) แต่ turnActions.js ยังส่ง patch.virusSwapped (ล็อกด้วยเทสต์) จึงเหลือไว้แค่ setter ให้ turnSetters
+  const [, setVirusSwapped] = useState(false)
 
   // Virus WITH กลุ่ม 1-2 (M4.3): สถานะผลของ Virus ที่รอ { pending: คิวที่รอติดกับ Movement ใบถัดไป, blockNext: โล่แอนตี้ไวรัส, blockTurn: โล่แอนตี้ไวรัส+ }
   // และ Virus ที่ผู้เล่นเลือกแนบกับ Movement ของตานี้ (uid ของการ์ดในมือ) — ใช้ตอนกดเล่น Movement เท่านั้น
@@ -177,6 +192,10 @@ function App() {
   // ขั้น Hack (M5.4 ชุด B): hack = สถานะขั้น Hack (game/turn/hack.js) / hackUi = ขั้นตอนบนหน้าจอของผู้เล่นที่ถึงคิว
   const [hack, setHack] = useState(null)
   const [hackUi, setHackUi] = useState(emptyHackUi)
+
+  // ขั้นจั่ว Virus (M5.5 ชุด B): draw = สถานะขั้นจั่ว (game/turn/draw.js) / drawUi = ขั้นตอนบนหน้าจอของผู้เล่นที่ถึงคิว
+  const [draw, setDraw] = useState(null)
+  const [drawUi, setDrawUi] = useState(emptyDrawUi)
 
   // Obstacle Setup (M3.2)
   const [obstacleHands, setObstacleHands] = useState([]) // มือที่เหลือของผู้เล่นแต่ละคน
@@ -239,6 +258,14 @@ function App() {
   const hackCanBack =
     ['target', 'give', 'take', 'confirm'].includes(hackUi.step) ||
     (hackUi.step === 'pick-virus' && hackCard?.typeId === 'trojan-horse')
+
+  // ขั้นจั่ว Virus (M5.5 ชุด B): ผู้เล่นที่ถึงคิว / มือ Virus ของเขา / สลับได้ไหม (มี Virus ตั้งแต่ 2 ใบ ณ ตอนถึงตา)
+  const drawPhase = getDrawPhase(draw)
+  const drawerIndex = nextDrawer(draw)
+  const drawReady = drawerIndex !== null && virusState
+  const drawHand = drawReady ? virusState.hands[drawerIndex] : []
+  const drawCanSwap = drawReady ? canSwapVirus(currentGame(), drawerIndex) : false
+  const drawStage = drawUi.step === 'result' ? 'result' : drawPhase === 'done' ? 'summary' : drawUi.step
 
   // ผู้เล่นที่กำลังวาง Obstacle (เรียงตามลำดับตาเริ่มจากผู้เล่นคนแรก)
   const inObstaclePhase = phase === 'obstacle' || phase === 'obstacle-handoff'
@@ -324,6 +351,8 @@ function App() {
     setKeeperReady(false)
     setHack(null)
     setHackUi(emptyHackUi())
+    setDraw(null)
+    setDrawUi(emptyDrawUi())
   }
 
   // เล่นการ์ด Movement จากมือผู้เล่นปัจจุบัน: การ์ดไปกองทิ้ง แล้วเดินตามคำสั่งของการ์ด (ตาละ 1 ใบ)
@@ -351,6 +380,7 @@ function App() {
       protectCount,
       exchange,
       hack,
+      draw,
       cardLog,
     }
   }
@@ -377,6 +407,7 @@ function App() {
     exchange: setExchange,
     protectCount: setProtectCount,
     hack: setHack,
+    draw: setDraw,
   }
   function applyTurnPatch(patch) {
     for (const [key, value] of Object.entries(patch)) turnSetters[key](value)
@@ -395,6 +426,7 @@ function App() {
     setExchange(null)
     setProtectCount(0)
     setHack(null)
+    setDraw(null)
   }
 
   // เลือก/ยกเลิกเลือก Movement ที่จะวางคว่ำ (ยังไม่วางจริงจนกว่าจะกดยืนยัน)
@@ -440,25 +472,6 @@ function App() {
     const card = virusState.hands[currentIndex].find((item) => item.uid === cardUid)
     if (!card || !isAttachableVirus(card.typeId)) return
     setAttachedVirusUid(attachedVirusUid === cardUid ? null : cardUid)
-  }
-
-  // สลับ Virus ใต้กอง (GDD หัวข้อ 25): ใบที่เลือกไปใต้กอง แล้วจั่วใบบนสุดมาแทน ตาละ 1 ครั้ง เฉพาะตอนมี Virus ครบ 2 ใบ
-  // ข้อความเหตุการณ์ไม่บอกชื่อการ์ด (บรรทัดสถานะผู้เล่นคนอื่นอาจเห็น)
-  function handleSwapVirus(cardUid) {
-    if (!virusState || virusSwapped) return
-    if (virusState.hands[currentIndex].length < VIRUS_HAND_SIZE) return
-    if (!virusState.hands[currentIndex].some((item) => item.uid === cardUid)) return
-
-    const result = swapUnderDeck(virusState, currentIndex, cardUid)
-    setVirusState(result.state)
-    setVirusSwapped(true)
-    if (attachedVirusUid === cardUid) setAttachedVirusUid(null) // ใบที่แนบไว้ถูกสลับไปใต้กอง
-    const notes = []
-    if (result.reshuffled) notes.push('สับกองทิ้งเป็นกองจั่วใหม่')
-    if (result.drawn.uid === cardUid) notes.push('กองไม่มีใบอื่น ได้ใบเดิมกลับมา')
-    setCardLog(
-      `${players[currentIndex].name} สลับ Virus 1 ใบใต้กอง แล้วจั่วใหม่ 1 ใบ${notes.length > 0 ? ` (${notes.join(' · ')})` : ''}`,
-    )
   }
 
   function handleChooseWarp(destinationUid) {
@@ -614,6 +627,8 @@ function App() {
     setKeeperReady(false)
     setHack(null)
     setHackUi(emptyHackUi())
+    setDraw(null)
+    setDrawUi(emptyDrawUi())
     setTurnActive(false)
     hidePrivateInfo()
     setActiveScenario(scenario)
@@ -782,12 +797,53 @@ function App() {
     }
   }
 
-  // ปิดขั้น Hack: จั่วเติมมือ + Program รอบใหม่ที่ผู้เล่นคนแรก (ส่งอุปกรณ์ให้ผู้เล่นคนแรกวางการ์ด)
+  // ปิดขั้น Hack: เข้าขั้นจั่ว Virus (M5.5: ยังไม่จั่วเติม ทุกคนผ่านขั้นจั่วก่อน แล้ว handleFinishDraw จะจั่วเติมและเริ่มรอบใหม่)
   function handleFinishHack() {
-    const out = finishHackAction(currentGame(), { step: turnDirectionInfo.step })
+    const out = finishHackAction(currentGame(), { step: turnDirectionInfo.step, withDraw: true })
     if (!out.ok) return
     applyTurnPatch(out.patch)
     setHackUi(emptyHackUi())
+    setDrawUi(emptyDrawUi())
+    setTurnActive(false)
+    setSelectedCardUid(null)
+    hidePrivateInfo()
+    setPhase('draw')
+  }
+
+  // ขั้นจั่ว Virus (M5.5 ชุด B): ทุกคนผ่านตามลำดับตา (ส่งอุปกรณ์ → ดูมือ → สลับหรือส่งต่อ) ครบแล้วขึ้นหน้าสรุป
+  function handleDrawStart() {
+    setDrawUi({ ...emptyDrawUi(), step: 'choose' })
+  }
+
+  function handleDrawPick(cardUid) {
+    setDrawUi({ ...drawUi, cardUid })
+  }
+
+  function handleDrawSkip() {
+    const out = skipDrawAction(currentGame())
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setDrawUi(emptyDrawUi())
+  }
+
+  function handleDrawSwap() {
+    const actorIndex = drawerIndex
+    const out = swapVirusAction(currentGame(), { cardUid: drawUi.cardUid })
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setDrawUi({ step: 'result', cardUid: null, result: { actorIndex, put: out.put, drawn: out.drawn } })
+  }
+
+  function handleDrawResultDone() {
+    setDrawUi(emptyDrawUi())
+  }
+
+  // ปิดขั้นจั่ว Virus: จั่วเติมมือ + Program รอบใหม่ที่ผู้เล่นคนแรก (ส่งอุปกรณ์ให้ผู้เล่นคนแรกวางการ์ด)
+  function handleFinishDraw() {
+    const out = finishDrawAction(currentGame(), { step: turnDirectionInfo.step })
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    setDrawUi(emptyDrawUi())
     setCurrentIndex(firstPlayerIndex)
     setTurnActive(false)
     setSelectedCardUid(null)
@@ -813,6 +869,7 @@ function App() {
     phase === 'handoff' ||
     phase === 'exchange' ||
     phase === 'hack' ||
+    phase === 'draw' ||
     phase === 'obstacle-handoff' ||
     phase === 'card-settings'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
@@ -959,7 +1016,6 @@ function App() {
               virusHand={virusState ? virusState.hands[currentIndex] : []}
               virusDrawCount={virusState ? virusState.drawPile.length : 0}
               virusDiscardCount={virusState ? virusState.discardPile.length : 0}
-              virusSwapped={virusSwapped}
               virusPlay={virusPlay}
               boostBuff={boostBuff}
               roundForcedEnd={roundForcedEnd}
@@ -976,7 +1032,6 @@ function App() {
               onStartTurn={handleStartTurn}
               onToggleHand={() => setHandOpen(!handOpen)}
               onToggleMission={() => setMissionOpen(!missionOpen)}
-              onSwapVirus={handleSwapVirus}
               onToggleAttachVirus={handleToggleAttachVirus}
               onChooseWarp={handleChooseWarp}
               onEndTurn={handleEndTurn}
@@ -1035,6 +1090,35 @@ function App() {
           onConfirm={handleHackConfirm}
           onTargetStart={() => setHackUi({ ...hackUi, step: 'pick-virus' })}
           onFinish={handleFinishHack}
+        />
+      )}
+
+      {phase === 'draw' && draw && (
+        <DrawScreen
+          stage={drawStage}
+          players={players}
+          drawNumber={Math.min(draw.decidedCount + 1, players.length)}
+          drawerName={drawUi.step === 'result' ? players[drawUi.result.actorIndex].name : drawerIndex !== null ? players[drawerIndex].name : ''}
+          hand={drawHand}
+          canSwap={drawCanSwap}
+          selectedUid={drawUi.cardUid}
+          result={
+            drawUi.step === 'result'
+              ? {
+                  put: drawUi.result.put,
+                  drawn: drawUi.result.drawn,
+                  sameCard: drawUi.result.put.uid === drawUi.result.drawn.uid,
+                  hand: virusState.hands[drawUi.result.actorIndex],
+                }
+              : null
+          }
+          swapCount={draw.swapCount}
+          onStart={handleDrawStart}
+          onPick={handleDrawPick}
+          onSwap={handleDrawSwap}
+          onSkip={handleDrawSkip}
+          onResultDone={handleDrawResultDone}
+          onFinish={handleFinishDraw}
         />
       )}
 

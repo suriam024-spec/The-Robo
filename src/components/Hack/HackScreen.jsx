@@ -10,7 +10,7 @@
 //   'target-handoff' = ส่งไวรัสมา: ส่งอุปกรณ์ให้เป้าหมายเพื่อเลือก Virus ที่จะส่ง
 //   'pick-virus'     = เลือก Virus 1 ใบ (ส่งไวรัสมา: เป้าหมายเลือกจากมือตัวเอง / ม้าโทรจัน: ผู้ใช้เลือกจากมือตัวเอง)
 //   'spy'            = ยอดสายลับ: แสดง Secret Mission ของเป้าหมาย (ผู้ใช้เห็นคนเดียว)
-//   'summary'        = สรุปสาธารณะ: ใครใช้อะไรกับใคร (ไม่บอกใบที่แลก) แล้วกดไปจั่วและเริ่มรอบใหม่
+//   'summary'        = สรุปสาธารณะ: ใครใช้อะไรกับใคร (ไม่บอกใบที่แลก) แล้วกดไปขั้นจั่ว Virus (M5.5 ชุด B)
 // ไม่เพิ่ม CSS: ใช้คลาสเดิม (screen-card / step-label / screen-text / private-card / private-note / test-command-* / primary-button / secondary-button)
 import { getCardCommand } from '../../game/cards/movementCards.js'
 import { getVirusType } from '../../game/cards/virusCards.js'
@@ -350,10 +350,10 @@ function HackScreen({
           ))
         )}
       </div>
-      <p className="screen-text">กดต่อไปเพื่อจั่วเติมมือ แล้วเริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก</p>
+      <p className="screen-text">กดต่อไปเพื่อเข้าขั้นจั่ว Virus (ทุกคนผ่านครบ ผู้ที่มี Virus ตั้งแต่ 2 ใบสลับใต้กองได้) แล้วจึงจั่วเติมมือและเริ่ม Program รอบใหม่</p>
       <div className="screen-actions">
         <button className="primary-button" type="button" onClick={onFinish}>
-          จั่วเติมมือ · เริ่มรอบใหม่
+          ไปขั้นจั่ว Virus
         </button>
       </div>
     </section>
