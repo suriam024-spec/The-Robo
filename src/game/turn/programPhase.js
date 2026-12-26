@@ -20,9 +20,11 @@
 //   finishRevealAction(game, { step, randomFn, withExchange })  จบตาของคนที่เปิด: เรียก endTurnAction + ถ้ารอบจบ ทิ้งใบที่ไม่ได้เปิด แล้ว
 //        withExchange ไม่ใส่ (ค่าเดิม): จั่วเติมทุกคน + เริ่ม Program รอบใหม่ทันที
 //        withExchange: true (M5.3): เข้าขั้นแลกการ์ด (game.exchange, ดู exchange.js) program = null จนกว่าจะเรียก finishExchangeAction
-//   finishExchangeAction(game, { step, randomFn })           ปิดขั้นแลก (แลกเสร็จแล้ว): จั่วเติมทุกคน + เริ่ม Program รอบใหม่
+//   finishExchangeAction(game, { step, randomFn, withHack })  ปิดขั้นแลก: จั่วเติมทุกคน + เริ่ม Program รอบใหม่ (withHack: เข้าขั้น Hack แทน)
+//   finishHackAction(game, { step, randomFn, withDraw })      ปิดขั้น Hack (M5.4): จั่วเติม + รอบใหม่ (withDraw: เข้าขั้นจั่ว Virus แทน M5.5)
+//   finishDrawAction(game, { step, randomFn })                ปิดขั้นจั่ว Virus (M5.5): จั่วเติม + Program รอบใหม่
 // ฟิลด์ที่ game ต้องมีเพิ่มจาก turnActions.js: program
-// หมายเหตุ: การเติมมือ/จั่ว Virus ปลายรอบ (drawEveryone) เป็นตัวแทนชั่วคราวของขั้น Draw ใน GDD หัวข้อ 25–26 จะทำเต็มใน M5.5
+// หมายเหตุ: จั่วเติมปลายรอบ (drawEveryone: Movement ว่างจั่ว 4 / Virus ต่ำกว่า 2 จั่วให้ครบ 2) ตรงกับ GDD หัวข้อ 25–26 แล้ว ส่วนตัวเลือกสลับ Virus ใต้กองอยู่ที่ draw.js (M5.5)
 
 import { MOVEMENT_HAND_SIZE } from "../cards/movementCards.js";
 import { VIRUS_HAND_SIZE, getVirusType } from "../cards/virusCards.js";
@@ -30,6 +32,7 @@ import { refillHand, topUpHand } from "../cards/deck.js";
 import { isAttachableVirus } from "../viruses/virusPlay.js";
 import { getTurnOrder } from "../players.js";
 import { createExchange, getExchangePhase } from "./exchange.js";
+import { createDraw, getDrawPhase } from "./draw.js";
 import { createHack, getHackPhase } from "./hack.js";
 import { endTurnAction, playCardAction } from "./turnActions.js";
 
@@ -332,15 +335,33 @@ export function finishExchangeAction(
 
 // M5.4: ปิดขั้น Hack (ทุกคนตัดสินใจครบแล้ว) → ขั้นจั่ว (Movement ว่างจั่ว 4 / Virus ต่ำกว่า 2 จั่วให้ครบ 2 คนที่ถือ ≥ 2 ใบไม่จั่ว) → Program รอบใหม่ที่ผู้เล่นคนแรก
 // ข้อความสรุป Hack (ใครใช้อะไรกับใคร) ต่อเข้า cardLog ของรอบใหม่
-export function finishHackAction(game, { step, randomFn } = {}) {
+// M5.5: withDraw: true = ยังไม่จั่ว ไม่เริ่มรอบใหม่ แต่เข้าขั้นจั่ว Virus (patch.draw) แล้วไปปิดที่ finishDrawAction (ค่าปกติ false = พฤติกรรมเดิม)
+export function finishHackAction(
+  game,
+  { step, randomFn, withDraw = false } = {},
+) {
   const { hack, cardState, virusState, players, firstPlayerIndex } = game;
   if (!hack || !cardState || !virusState) return fail("no-hack");
   if (getHackPhase(hack) !== "done") return fail("not-hacked");
-  const drawn = drawEveryone(cardState, virusState, players, randomFn);
   const usedEvents = hack.uses.map(
     (use) =>
       `Hack: ${players[use.by].name} ใช้ ${getVirusType(use.typeId)?.label ?? use.typeId} กับ ${players[use.target].name}`,
   );
+  if (withDraw) {
+    return {
+      ok: true,
+      patch: {
+        hack: null,
+        draw: createDraw({
+          firstPlayerIndex,
+          playerCount: players.length,
+          step,
+        }),
+        cardLog: [game.cardLog, ...usedEvents].filter(Boolean).join(" / "),
+      },
+    };
+  }
+  const drawn = drawEveryone(cardState, virusState, players, randomFn);
   return {
     ok: true,
     patch: {
@@ -353,6 +374,33 @@ export function finishHackAction(game, { step, randomFn } = {}) {
         step,
       }),
       cardLog: [game.cardLog, ...usedEvents, ...drawn.events]
+        .filter(Boolean)
+        .join(" / "),
+    },
+  };
+}
+
+// M5.5: ปิดขั้นจั่ว Virus (ทุกคนตัดสินใจครบแล้ว) → จั่วเติม (Movement ว่างจั่ว 4 / Virus ต่ำกว่า 2 จั่วให้ครบ 2 คนที่ถือ ≥ 2 ใบไม่จั่ว) → Program รอบใหม่ที่ผู้เล่นคนแรก
+// ข้อความสรุป: จำนวนคนที่สลับ Virus (ไม่บอกว่าใคร) ต่อเข้า cardLog
+export function finishDrawAction(game, { step, randomFn } = {}) {
+  const { draw, cardState, virusState, players, firstPlayerIndex } = game;
+  if (!draw || !cardState || !virusState) return fail("no-draw");
+  if (getDrawPhase(draw) !== "done") return fail("not-drawn");
+  const drawn = drawEveryone(cardState, virusState, players, randomFn);
+  const swapEvent =
+    draw.swapCount > 0 ? `สลับ Virus ใต้กอง ${draw.swapCount} คน` : null;
+  return {
+    ok: true,
+    patch: {
+      cardState: drawn.cardState,
+      virusState: drawn.virusState,
+      draw: null,
+      program: createProgram({
+        firstPlayerIndex,
+        playerCount: players.length,
+        step,
+      }),
+      cardLog: [game.cardLog, swapEvent, ...drawn.events]
         .filter(Boolean)
         .join(" / "),
     },
