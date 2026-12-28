@@ -35,6 +35,7 @@ import { createExchange, getExchangePhase } from "./exchange.js";
 import { createDraw, getDrawPhase } from "./draw.js";
 import { createHack, getHackPhase } from "./hack.js";
 import { endTurnAction, playCardAction } from "./turnActions.js";
+import { settleTurn } from "../rules/victory.js";
 
 export function createProgram({ firstPlayerIndex, playerCount, step }) {
   const order = getTurnOrder(firstPlayerIndex, playerCount, step);
@@ -145,6 +146,7 @@ export function revealNextAction(game, { randomFn } = {}) {
   if (!program || !cardState || !virusState) return fail("no-program");
   if (getProgramPhase(program) !== "reveal") return fail("not-reveal");
   if (cardPlayed || pendingWarp) return fail("turn-busy"); // ต้องจบตาของคนก่อนหน้า (และเลือก Hole ให้เสร็จ) ก่อน
+  if (game.match?.result) return fail("game-over");
 
   const slot = program.slots[program.revealedCount];
   const playerIndex = slot.playerIndex;
@@ -158,6 +160,19 @@ export function revealNextAction(game, { randomFn } = {}) {
     ),
   };
 
+  // M6.1: เปิดบันทึกของตานี้ (เฉพาะเกมที่มี match)
+  const match = game.match && {
+    ...game.match,
+    turn: {
+      playerIndex,
+      typeId: slot.movement?.typeId ?? null,
+      start: { row: game.robo.row, col: game.robo.col },
+      end: { row: game.robo.row, col: game.robo.col },
+      cancelled: false,
+      segments: [],
+    },
+  };
+
   if (!slot.movement) {
     // ผู้เล่นคนนี้ไม่มี Movement ให้วาง: ไม่มีอะไรเกิดขึ้น แต่ยังต้องกดจบตาเหมือนคนอื่น
     return {
@@ -169,6 +184,7 @@ export function revealNextAction(game, { randomFn } = {}) {
         cardPlayed: true,
         lastMove: null,
         attachedVirusUid: null,
+        ...(match ? { match } : {}),
       },
     };
   }
@@ -184,6 +200,7 @@ export function revealNextAction(game, { randomFn } = {}) {
       : virusState,
     attachedVirusUid: slot.virus ? slot.virus.uid : null,
     cardPlayed: false,
+    ...(match ? { match } : {}),
   };
   const out = playCardAction(staged, { cardUid: slot.movement.uid, randomFn });
   if (!out.ok) return fail("play-failed");
@@ -238,8 +255,16 @@ export function finishRevealAction(
   if (!out.ok) return fail("turn-busy"); // ยังรอเลือก Hole
   const { decision } = out;
   const patch = { ...out.patch };
+  // M6.1: จบตาแล้วบวกคะแนน นับภารกิจ ตรวจชัยชนะ เกมจบ = ไม่ทำแลก/Hack/จั่ว
+  if (game.match) {
+    patch.match = settleTurn(game.match, {
+      boardSize: game.boardSize,
+      crashCount: game.crashCount,
+    });
+  }
+  const gameOver = Boolean(patch.match?.result);
 
-  if (decision.roundEnds) {
+  if (decision.roundEnds || gameOver) {
     // ใบที่วางไว้ของผู้เล่นที่ถูกข้าม (Crash บังคับจบรอบ) กลับกองทิ้ง ทั้ง Movement และ Virus ที่แนบ
     const left = programCards({
       ...program,
@@ -261,7 +286,9 @@ export function finishRevealAction(
     }
     patch.cardState = cardState;
     patch.virusState = virusState;
-    if (withExchange) {
+    if (gameOver) {
+      patch.program = null;
+    } else if (withExchange) {
       // M5.3: เข้าขั้นแลกการ์ด (ยังไม่จั่ว ยังไม่เริ่มรอบใหม่) The Protect ที่ทำงานในรอบนี้กำหนดจำนวนใบที่ทุกคนเก็บได้
       if (events.length > 0)
         patch.cardLog = [patch.cardLog, ...events].filter(Boolean).join(" / ");
@@ -291,7 +318,7 @@ export function finishRevealAction(
   } else {
     patch.program = program;
   }
-  return { ok: true, patch, decision };
+  return { ok: true, patch, decision, gameOver };
 }
 
 // M5.3: ปิดขั้นแลกการ์ด (ต้องแลกเสร็จแล้ว) → ขั้นจั่ว (ตัวแทนย่อ: มือ Movement ว่างจั่ว 4 / Virus ครบ 2) → เริ่ม Program รอบใหม่ที่ผู้เล่นคนแรก

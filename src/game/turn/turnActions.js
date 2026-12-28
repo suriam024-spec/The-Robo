@@ -24,6 +24,7 @@ import {
   withBoostBuff,
 } from "./playResolution.js";
 import { applyCardEvents } from "./cardEffects.js";
+import { makeSegment, recordSegments } from "../missions/missions.js";
 import { crashEndsRound, decideNextTurn, finishRound } from "./roundEnd.js";
 
 // M4.3 กลุ่ม 3 (ชุด B): แปลงผลดิบของเอนจินเดิน/Virus เป็นฟิลด์ของ lastMove (ข้อความที่แสดงอยู่ใน utils/describe.js)
@@ -292,7 +293,30 @@ export function playCardAction(game, { cardUid, randomFn } = {}) {
   // Crash ทุกแบบ (ตกแมพ / Destroyer / Crash จาก Virus) บังคับจบรอบ เมื่อผู้เล่นกดจบตา (M4.4c)
   if (crashEndsRound(result.crashes)) patch.roundForcedEnd = true;
   withProtect(patch, game, cardEffects.report);
+  // M6.1: บันทึกการเคลื่อนที่ของใบนี้ไว้นับภารกิจตอนจบตา (เฉพาะเกมที่มี match)
+  if (game.match) patch.match = recordPlay(game.match, robo, result, withVirus);
   return { ok: true, patch };
+}
+
+// M6.1: แปลงผลของ resolvePlay เป็นช่วงการเคลื่อนที่ตามลำดับที่เกิดจริง
+function recordPlay(match, robo, result, withVirus) {
+  const { movement, virus } = result;
+  const virusFirst = withVirus.virusFirst && withVirus.immediate;
+  const virusEngine = virus?.immediate?.engine;
+  const segments = [];
+  let from = robo;
+  if (virusFirst && virusEngine) {
+    segments.push(makeSegment("virus", from, virus.robo, virusEngine));
+    from = virus.robo;
+  }
+  if (movement.engine) {
+    segments.push(makeSegment("movement", from, movement.engine.robo, movement.engine));
+    from = movement.engine.robo;
+  }
+  if (!virusFirst && virusEngine) {
+    segments.push(makeSegment("virus", from, virus.robo, virusEngine));
+  }
+  return recordSegments(match, segments, result.robo, { cancelled: movement.cancelled });
 }
 
 export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
@@ -320,6 +344,7 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
     boardSize,
   );
   const afterWarp = applyDamageUids(placedObstacles, done.damageUids);
+  const warped = game.match ? makeSegment("warp", robo, done.robo, done) : null;
 
   if (pendingWarp.source === "virus" && pendingWarp.thenMovement) {
     // น็อตหลุด (Virus → Movement): Virus วาร์ปเสร็จแล้ว ตอนนี้ Movement เดินต่อจากตำแหน่งหลังวาร์ป
@@ -378,14 +403,23 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
     if (ran.crashes > 0) patch.crashCount = crashCount + ran.crashes;
     if (crashEndsRound(ran.crashes)) patch.roundForcedEnd = true;
     withProtect(patch, game, cardEffects.report);
+    if (game.match) {
+      const walked = makeSegment("movement", done.robo, ran.robo, ran.engine);
+      patch.match = recordSegments(game.match, [warped, walked], ran.robo);
+    }
     return { ok: true, patch };
   }
+
+  const withWarp = game.match
+    ? { match: recordSegments(game.match, [warped], done.robo) }
+    : {};
 
   if (pendingWarp.source === "virus") {
     // Hole ที่รอเลือกเกิดจากผลของ Virus กลุ่ม 3: เก็บผลวาร์ปไว้ในผลของ Virus
     return {
       ok: true,
       patch: {
+        ...withWarp,
         robo: done.robo,
         placedObstacles: afterWarp,
         pendingWarp: null,
@@ -454,12 +488,18 @@ export function chooseWarpAction(game, { destinationUid, randomFn } = {}) {
     if (ran.crashes > 0) patch.crashCount = crashCount + ran.crashes;
     if (crashEndsRound(ran.crashes)) patch.roundForcedEnd = true;
     withProtect(patch, game, cardEffects.report);
+    if (game.match) {
+      const engine = ran.virus.immediate?.engine;
+      const after = engine ? [makeSegment("virus", done.robo, ran.robo, engine)] : [];
+      patch.match = recordSegments(game.match, [warped, ...after], ran.robo);
+    }
     return { ok: true, patch };
   }
 
   return {
     ok: true,
     patch: {
+      ...withWarp,
       robo: done.robo,
       placedObstacles: afterWarp,
       pendingWarp: null,
