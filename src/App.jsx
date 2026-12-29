@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
 import './styles/main.css'
+import GameSheet from './components/Game/GameSheet.jsx'
+import BoardPeek from './components/Game/BoardPeek.jsx'
 import { useRoboAnimation } from './utils/useRoboAnimation.js'
 import Board from './components/Board/Board.jsx'
 import BoardSizePanel from './components/Board/BoardSizePanel.jsx'
@@ -899,7 +901,7 @@ function App() {
   const displayFacing = getDirectionInfo(displayRobo.facing)
 
   return (
-    <main className={`game-shell ${isScreenMode ? 'screen-mode' : ''} ${animation.moving ? 'robo-moving' : ''}`}>
+    <main className={`game-shell ${isScreenMode ? 'screen-mode' : ''} ${phase === 'board' ? 'board-page' : ''} ${animation.moving ? 'robo-moving' : ''}`}>
       <header className="game-header">
         <div className="eyebrow">BOARD GAME PROTOTYPE</div>
         <h1>The Robo</h1>
@@ -1024,13 +1026,18 @@ function App() {
 
       {phase === 'board' && (
         <>
+          {match && <ScorePanel players={players} match={match} crashCount={crashCount} />}
           <Board
             robo={displayRobo}
             boardSize={boardSize}
             obstacles={placedObstacles}
             warpOptions={pendingWarp ? pendingWarp.destinations : []}
           />
-          <div className="side-stack">
+          <GameSheet
+            key={`${currentIndex}-${turnActive}-${programStage}`}
+            title={`ตาของ ${players[currentIndex].name}`}
+            moving={animation.moving}
+          >
             {import.meta.env.DEV && activeScenario && (
               <DevScenarioBanner
                 scenario={activeScenario}
@@ -1038,7 +1045,6 @@ function App() {
                 onExit={handleExitScenario}
               />
             )}
-            {match && <ScorePanel players={players} match={match} crashCount={crashCount} />}
             <TurnPanel
               players={players}
               currentIndex={currentIndex}
@@ -1080,7 +1086,7 @@ function App() {
               onEndTurn={handleEndTurn}
               onResetGame={handleResetGame}
             />
-          </div>
+          </GameSheet>
         </>
       )}
 
@@ -1163,6 +1169,10 @@ function App() {
           onResultDone={handleDrawResultDone}
           onFinish={handleFinishDraw}
         />
+      )}
+
+      {['handoff', 'exchange', 'hack', 'draw'].includes(phase) && (
+        <BoardPeek robo={robo} boardSize={boardSize} obstacles={placedObstacles} />
       )}
 
       {phase === 'handoff' && (

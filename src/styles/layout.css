@@ -79,3 +79,32 @@
 .menu-bar > button { flex: 1 1 140px; }
 .menu-card > button { width: 100%; min-height: 52px; }
 .menu-card > .menu-log { width: auto; min-height: 0; }
+
+/* หน้าตั้งค่า: แท็บ + แถว "ชื่อซ้าย ตัวเลขขวา" */
+.settings-page { width: min(100%, 760px); margin: 0 auto; }
+.settings-tabs { display: flex; gap: 6px; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 4; padding: 8px 0; background: #141713; }
+.settings-tabs button { flex: 1; padding: 10px 6px; border: 1px solid #41463e; border-radius: 10px; background: #1b1f1b; color: #c9cec2; font: inherit; font-weight: 700; cursor: pointer; }
+.settings-tabs button[aria-selected='true'] { background: #c6e29b; border-color: #c6e29b; color: #172010; }
+.settings-page .test-command-grid { width: 100%; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.settings-page .test-command-button { display: grid; grid-template-columns: 1fr 76px; align-items: center; column-gap: 12px; padding: 8px 12px; text-align: left; }
+.settings-page .test-command-name { grid-column: 1; font-size: 15px; }
+.settings-page .test-command-desc { grid-column: 1; }
+.settings-page .test-command-button .player-input { grid-column: 2; grid-row: 1 / span 2; width: 100%; text-align: center; font-size: 17px; padding: 8px 4px; }
+.settings-page .card-group-label { width: 100%; text-align: left; margin-top: 8px; }
+.settings-page .test-command-button { align-content: center; }
+
+/* หน้าเกม: กระดานเต็มจอ + pop-up ของตาเล่น */
+.game-shell.board-page { display: flex; flex-direction: column; align-items: center; row-gap: 10px; width: min(calc(100% - 20px), 1180px); }
+.board-page > .score-strip { width: min(100%, 720px); }
+.board-page > .board-section { width: min(100%, 720px, calc(100vh - 180px)); min-width: min(100%, 340px); }
+.board-page > .game-footer { width: min(100%, 720px); margin-bottom: 72px; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px)); background: rgba(8, 10, 8, 0.72); }
+.game-sheet { display: flex; flex-direction: column; width: min(100%, 520px); max-height: 100%; border: 1px solid #4a5143; border-radius: 16px; background: #141713; overflow: hidden; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #343832; color: #f0eee6; }
+.game-sheet > .side-stack { margin: 0; padding: 10px; overflow-y: auto; max-height: none; min-height: 0; position: static; }
+.sheet-fab { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: min(calc(100% - 24px), 420px); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.6); }
+.peek-button { position: fixed; z-index: 31; top: calc(8px + env(safe-area-inset-top, 0px)); right: 8px; }
+.peek-overlay { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 56px 10px 10px; background: #141713; overflow: auto; }
+.peek-overlay > * { width: min(100%, 680px, calc(100vh - 150px)); }
+.board-page > .game-header, .board-page .board-heading { display: none; }
+.board-page > .board-section { width: min(100%, 720px, calc(100vh - 170px)); }
