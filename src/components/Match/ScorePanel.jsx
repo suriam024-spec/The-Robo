@@ -1,7 +1,7 @@
 // M6.1 ชุด B — คะแนนของทุกคน (เปิดเผย)
 function ScorePanel({ players, match, crashCount }) {
   return (
-    <section className="screen-card">
+    <section className="score-strip">
       <span className="step-label">SCORE · CRASH {crashCount} / {match.rules.crashLimit}</span>
       <p className="screen-text">
         {players.map((player, index) => (

@@ -1,0 +1,63 @@
+/* UX รอบ 1: จัดหน้ากระดานให้การ์ดและปุ่มหลักอยู่ในจอ (เปลี่ยนหน้าตาอย่างเดียว) */
+
+/* แถบคะแนนบาง ๆ */
+.score-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border: 1px solid #343832;
+  border-radius: 12px;
+  background: #1b1f1b;
+}
+.score-strip .screen-text { margin: 0; font-size: 15px; }
+
+/* คอลัมน์ขวา: คะแนน → ตาของผู้เล่น → แผงทดสอบอยู่ล่างสุด */
+.side-stack > * { flex-shrink: 0; }
+.side-stack > .test-panel { order: 5; }
+
+/* การ์ดมาก่อนข้อมูลรอง */
+.turn-active .private-toggles { order: -3; }
+.turn-active .hand-card { order: -2; }
+.turn-active .mission-card { order: -1; }
+
+/* ปุ่มยืนยัน / จบตา เกาะขอบล่างเสมอ */
+.turn-active .end-turn-button {
+  order: 1;
+  position: sticky;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  z-index: 3;
+  box-shadow: 0 0 0 8px #1b1f1b;
+}
+
+/* การ์ดกดง่าย อ่านง่าย */
+.hand-card .test-command-button { min-height: 68px; justify-content: center; }
+.hand-card .test-command-name { font-size: 17px; }
+.hand-card .test-command-button[aria-pressed='true'] {
+  border: 2px solid #c6e29b;
+  background: #34422a;
+}
+.turn-panel .private-note { font-size: 13px; color: #c9cec2; }
+
+@media (min-width: 900px) {
+  .game-shell:not(.screen-mode) { padding-top: 12px; row-gap: 12px; }
+  .game-shell:not(.screen-mode) .game-header h1 { font-size: 30px; }
+  .game-shell:not(.screen-mode) .turn-panel { padding: 16px 18px; gap: 10px; }
+}
+
+/* จอแคบ: ระหว่างตาของผู้เล่น ซ่อนหัวเกมและคำอธิบายสัญลักษณ์ */
+@media (max-width: 899px) {
+  .game-shell:has(.turn-active) .game-header,
+  .game-shell:has(.turn-active) .board-legend,
+  .game-shell:has(.turn-active) .board-heading { display: none; }
+  .game-shell:has(.turn-active) .board-section { --board-fit: min(100%, 48vh); }
+}
+
+/* ปุ่มที่ยังกดไม่ได้ต้องทึบ ไม่ให้ข้อความข้างหลังทะลุ */
+.turn-active .end-turn-button:disabled {
+  opacity: 1;
+  background: #2b3126;
+  color: #aab39d;
+}
