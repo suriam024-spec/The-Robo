@@ -68,3 +68,14 @@
 .game-shell.robo-moving .end-turn-button { pointer-events: none; filter: grayscale(1) brightness(0.7); }
 .speed-select { font: inherit; color: inherit; background: #1b1f1b; border: 1px solid #41463e; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .robo-token { animation: none; } }
+
+/* เมนู */
+.menu-card { display: flex; flex-direction: column; gap: 12px; width: min(100%, 420px); margin: 0 auto; }
+.menu-title { margin: 0 0 8px; text-align: center; font-size: 34px; }
+.menu-log { align-self: flex-end; margin-top: 16px; }
+.menu-log:disabled { opacity: 0.55; cursor: default; }
+.menu-page { display: flex; flex-direction: column; gap: 16px; width: min(100%, 640px); margin: 0 auto; }
+.menu-bar { display: flex; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px)); background: #141713; }
+.menu-bar > button { flex: 1 1 140px; }
+.menu-card > button { width: 100%; min-height: 52px; }
+.menu-card > .menu-log { width: auto; min-height: 0; }

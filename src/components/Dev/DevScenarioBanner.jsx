@@ -25,7 +25,7 @@ function DevScenarioBanner({ scenario, onRestart, onExit }) {
         เริ่มสถานการณ์นี้ใหม่
       </button>
       <button className="text-button" type="button" onClick={onExit}>
-        ออกจากสถานการณ์ (กลับหน้า Setup)
+        ออกจากสถานการณ์ (กลับหน้าแรก)
       </button>
     </div>
   )

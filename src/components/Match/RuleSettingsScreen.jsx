@@ -31,14 +31,13 @@ function Toggle({ label, checked, onChange }) {
   )
 }
 
-function RuleSettingsScreen({ rules, onChange, onReset, onBack }) {
+function RuleSettingsScreen({ rules, onChange }) {
   const set = (patch) => onChange({ ...rules, ...patch })
   return (
-    <div className="card-settings-page">
-      <section className="screen-card">
+    <section className="screen-card">
         <span className="step-label">GAME SETUP · RULES</span>
         <h2>ปรับตัวเลขกติกา</h2>
-        <p className="screen-text">ใช้กับเกมที่เริ่มต่อจากนี้ ค่าถูกจำไว้ในเบราว์เซอร์นี้</p>
+        <p className="screen-text">ใช้กับเกมที่เริ่มต่อจากนี้ กดบันทึกด้านล่างจึงจะมีผล</p>
         <div className="test-command-grid">
           <NumberField label="เป้าคะแนน" min={1} value={rules.scoreTarget} onChange={(v) => set({ scoreTarget: v })} />
           <NumberField label="Crash ครบแล้วจบเกม" min={1} value={rules.crashLimit} onChange={(v) => set({ crashLimit: v })} />
@@ -69,12 +68,7 @@ function RuleSettingsScreen({ rules, onChange, onReset, onBack }) {
         </div>
         <Toggle label="การ์ดที่โดนโคตรไวรัสยกเลิกก็ได้คะแนน" checked={rules.scoreCancelledCard} onChange={(v) => set({ scoreCancelledCard: v })} />
         <Toggle label="No Movement ต้องเป็นรอบติดกัน" checked={rules.noMoveConsecutive} onChange={(v) => set({ noMoveConsecutive: v })} />
-        <div className="screen-actions">
-          <button className="secondary-button" type="button" onClick={onReset}>คืนค่าเริ่มต้น</button>
-          <button className="primary-button" type="button" onClick={onBack}>← กลับหน้าตั้งค่า</button>
-        </div>
       </section>
-    </div>
   )
 }
 

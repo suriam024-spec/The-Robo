@@ -3,8 +3,8 @@ import './styles/main.css'
 import { useRoboAnimation } from './utils/useRoboAnimation.js'
 import Board from './components/Board/Board.jsx'
 import BoardSizePanel from './components/Board/BoardSizePanel.jsx'
-import CardCountsSummary from './components/Cards/CardCountsSummary.jsx'
-import CardSettingsScreen from './components/Cards/CardSettingsScreen.jsx'
+import HomeScreen from './components/Menu/HomeScreen.jsx'
+import SettingsScreen from './components/Menu/SettingsScreen.jsx'
 import DevScenarioBanner from './components/Dev/DevScenarioBanner.jsx'
 import DevScenarioPanel from './components/Dev/DevScenarioPanel.jsx'
 import ExchangeScreen from './components/Exchange/ExchangeScreen.jsx'
@@ -34,7 +34,6 @@ import { loadRules, saveRules } from './data/ruleSettings.js'
 import { createRules } from './data/gameConfig.js'
 import { createMatch } from './game/rules/victory.js'
 import { describeMission, describeProgress } from './utils/missionText.js'
-import RuleSettingsScreen from './components/Match/RuleSettingsScreen.jsx'
 import ScorePanel from './components/Match/ScorePanel.jsx'
 import GameOverScreen from './components/Match/GameOverScreen.jsx'
 import {
@@ -142,7 +141,7 @@ const loadVirusCounts = () =>
 
 function App() {
   // phase: 'setup' | 'card-settings' | 'direction' | 'obstacle-handoff' | 'obstacle' | 'board' | 'handoff'
-  const [phase, setPhase] = useState('setup')
+  const [phase, setPhase] = useState('home')
 
   // Setup
   const [setupPlayers, setSetupPlayers] = useState(createDefaultSetupPlayers)
@@ -312,28 +311,12 @@ function App() {
     )
   }
 
-  function handleChangeCardCount(typeId, value) {
-    const next = { ...movementCounts, [typeId]: value }
-    setMovementCounts(next)
-    if (validateMovementCounts(next).ok) saveCounts(COUNTS_STORAGE_KEY, next)
-  }
-
-  function handleResetCardCounts() {
-    const next = { ...DEFAULT_MOVEMENT_COUNTS }
-    setMovementCounts(next)
-    saveCounts(COUNTS_STORAGE_KEY, next)
-  }
-
-  function handleChangeVirusCount(typeId, value) {
-    const next = { ...virusCounts, [typeId]: value }
-    setVirusCounts(next)
-    if (validateVirusCounts(next).ok) saveCounts(VIRUS_COUNTS_STORAGE_KEY, next)
-  }
-
-  function handleResetVirusCounts() {
-    const next = { ...DEFAULT_VIRUS_COUNTS }
-    setVirusCounts(next)
-    saveCounts(VIRUS_COUNTS_STORAGE_KEY, next)
+  function handleSaveSettings({ movement, virus, rules: nextRules }) {
+    setMovementCounts(movement)
+    saveCounts(COUNTS_STORAGE_KEY, movement)
+    setVirusCounts(virus)
+    saveCounts(VIRUS_COUNTS_STORAGE_KEY, virus)
+    handleChangeRules(nextRules)
   }
 
   function handleChangeRules(next) {
@@ -670,17 +653,12 @@ function App() {
     resetObstacles()
     resetCards()
     setActiveScenario(null)
-    setPhase('setup')
+    setPhase('home')
   }
 
   function handleBackToSetup() {
     setPendingTurnDirection(null)
     setPhase('setup')
-  }
-
-  // หน้าแยกตั้งค่าจำนวนการ์ด (M4.2.1): ค่าผู้เล่น/กระดาน/ทิศของ Robo อยู่ใน State ของ App จึงไม่หายตอนกลับมา
-  function handleOpenCardSettings() {
-    setPhase('card-settings')
   }
 
   function handleConfirmTurnDirection() {
@@ -906,8 +884,10 @@ function App() {
     phase === 'hack' ||
     phase === 'draw' ||
     phase === 'obstacle-handoff' ||
-    phase === 'card-settings' ||
-    phase === 'rule-settings'
+    phase === 'home' ||
+    phase === 'setup' ||
+    phase === 'settings' ||
+    phase === 'test'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
   const animation = useRoboAnimation(robo, lastMove, pendingWarp, boardSize, stepDelay)
   // จอแคบ: เลื่อนให้เห็นกระดานตอนหุ่นเริ่มเดิน
@@ -926,27 +906,30 @@ function App() {
         <p className="subtitle">วางแผนให้ดี แล้วพา Robo ออกผจญภัย</p>
       </header>
 
+      {phase === 'home' && (
+        <HomeScreen
+          onStart={() => setPhase('setup')}
+          onSettings={() => setPhase('settings')}
+          onTest={import.meta.env.DEV ? () => setPhase('test') : null}
+        />
+      )}
+
       {phase === 'setup' && (
-        <>
-          <Board robo={displayRobo} boardSize={boardSize} obstacles={placedObstacles} />
-          <div className="side-stack">
-            <PlayerSetupPanel
-              players={setupPlayers}
-              onAdd={handleAddPlayer}
-              onRemove={handleRemovePlayer}
-              onRename={handleRenamePlayer}
-            />
-            <BoardSizePanel boardSize={boardSize} onChange={setBoardSize} />
-            <RoboDirectionPanel direction={direction} onChange={setDirection} />
-            <CardCountsSummary
-              movementCounts={movementCounts}
-              virusCounts={virusCounts}
-              playerCount={setupPlayers.length}
-              onOpen={handleOpenCardSettings}
-            />
-            <button className="secondary-button" type="button" onClick={() => setPhase('rule-settings')}>
-              ปรับตัวเลขกติกา (เป้า {rules.scoreTarget} คะแนน)
-            </button>
+        <div className="menu-page">
+          <PlayerSetupPanel
+            players={setupPlayers}
+            onAdd={handleAddPlayer}
+            onRemove={handleRemovePlayer}
+            onRename={handleRenamePlayer}
+          />
+          <BoardSizePanel boardSize={boardSize} onChange={setBoardSize} />
+          <RoboDirectionPanel direction={direction} onChange={setDirection} />
+          {(!canDealMovement(movementCounts, setupPlayers.length).ok ||
+            !canDealVirus(virusCounts, setupPlayers.length).ok) && (
+            <p className="screen-text">จำนวนการ์ดไม่พอสำหรับผู้เล่นเท่านี้ ปรับได้ที่ ตั้งค่าเกม</p>
+          )}
+          <div className="menu-bar">
+            <button className="secondary-button" type="button" onClick={() => setPhase('home')}>← ย้อนกลับ</button>
             <button
               className="primary-button"
               type="button"
@@ -956,22 +939,30 @@ function App() {
               }
               onClick={handleStartGame}
             >
-              เริ่มเกม · สุ่มผู้เล่นคนแรก
+              เริ่มเกม
             </button>
-            {import.meta.env.DEV && (
-              <DevScenarioPanel scenarios={DEV_SCENARIOS} onStart={handleStartScenario} />
-            )}
           </div>
-        </>
+        </div>
       )}
 
-      {phase === 'rule-settings' && (
-        <RuleSettingsScreen
+      {phase === 'settings' && (
+        <SettingsScreen
+          movementCounts={movementCounts}
+          virusCounts={virusCounts}
           rules={rules}
-          onChange={handleChangeRules}
-          onReset={() => handleChangeRules(createRules())}
-          onBack={handleBackToSetup}
+          playerCount={setupPlayers.length}
+          onSave={handleSaveSettings}
+          onBack={() => setPhase('home')}
         />
+      )}
+
+      {phase === 'test' && (
+        <div className="menu-page">
+          <DevScenarioPanel scenarios={DEV_SCENARIOS} onStart={handleStartScenario} />
+          <div className="menu-bar">
+            <button className="secondary-button" type="button" onClick={() => setPhase('home')}>← ย้อนกลับ</button>
+          </div>
+        </div>
       )}
 
       {phase === 'gameover' && match?.result && (
@@ -981,19 +972,6 @@ function App() {
             <GameOverScreen players={players} match={match} crashCount={crashCount} onBack={handleExitScenario} />
           </div>
         </>
-      )}
-
-      {phase === 'card-settings' && (
-        <CardSettingsScreen
-          movementCounts={movementCounts}
-          virusCounts={virusCounts}
-          playerCount={setupPlayers.length}
-          onChangeMovement={handleChangeCardCount}
-          onResetMovement={handleResetCardCounts}
-          onChangeVirus={handleChangeVirusCount}
-          onResetVirus={handleResetVirusCounts}
-          onBack={handleBackToSetup}
-        />
       )}
 
       {phase === 'direction' && (
