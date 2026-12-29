@@ -2,7 +2,7 @@
 // ใช้ได้เฉพาะตอนรัน npm run dev (App.jsx ตรวจ import.meta.env.DEV) ไม่ติดไปกับ build จริง
 // ไม่เปลี่ยนกติกาเกม: แค่จัด State เริ่มต้น (ตำแหน่ง Robo + Obstacle + มือ/กองการ์ด) ไว้ให้
 //
-// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M5.5 ชุด B: ขั้นจั่ว Virus)
+// เก็บเฉพาะสถานการณ์ของงานที่กำลังทดสอบ (M6.1 ชุด B: ภารกิจ คะแนน จบเกม) ของ M5.5 ชุด B อยู่ใน commit fcbd04e
 // สถานการณ์ของ M5.4 ชุด B (Hack) อยู่ใน commit e1bd6cd / M5.3 ชุด B (แลกการ์ด/Protect) ใน 4b03eef / M5.2 (น็อตหลุด) ใน 4a97c92 / M5.1 (ขั้น Program) ใน beaeaf1
 // งานเล็ก (ป้าย Obstacle) ใน da085da / M4.4c ใน 832f59b / M4.4b ใน b2b5ac3 / M4.4a ใน 9af72ee
 // M4.3 กลุ่ม 3 ใน b1dc8ab / กลุ่ม 2 ใน d89ea14 / กลุ่ม 1 ใน 22abc4d (M4.2 ใน c9afa9e, M4.1 ใน 51dfb14, Obstacle ใน 6e5ab5f)
@@ -26,116 +26,65 @@ const DEFAULT_MOVEMENT_CARDS = {
 const DEFAULT_VIRUS_HAND = ["broken-leg", "anti-virus"];
 const DEFAULT_VIRUS_CARDS = { hands: [], drawPile: [], discardPile: [] };
 
-// มือ Movement ของ 3 คน: ใบแรกเป็น Walk ทุกคน (ไว้วางคว่ำ) ส่วนที่เหลือไม่สำคัญกับงานนี้ (ขั้นจั่ว Virus)
-const DR_CARDS = {
-  hands: [
-    ["walk", "walk-plus", "turn-left", "turn-around"],
-    ["walk", "turn-right", "turn-right-plus", "walk-plus-plus"],
-    ["walk", "turn-left-plus", "turn-right-plus-plus", "walk-plus"],
-  ],
-  drawPile: ["walk", "walk", "walk", "walk", "walk", "walk", "walk", "walk"],
-  discardPile: [],
+// ทุกสถานการณ์ใช้ผู้เล่น 2 คนแรก ทุกคนวาง Walk (ใบแรก)
+// match = ค่าเริ่มของภารกิจ/คะแนน (เขียนทับของที่สุ่ม) crashCount = Crash เริ่มต้น
+const base = {
+  playerCount: 2,
+  boardSize: 9,
+  obstacles: [],
+  virus: { hands: [["broken-leg", "anti-virus"], ["broken-leg", "anti-virus"]], drawPile: [], discardPile: [] },
 };
-// กอง Virus จั่ว (บนสุดก่อน): โคตรไวรัส → อัจฉริยะ! → น็อตหลุด → ซ่อมได้ใช่ไหม? → ตัวกระจายไวรัส! → ตัวการแจกไวรัส! (ชื่อต่างกันเพื่อดูว่าใบไหนมาจากไหน)
-const DR_DRAW = ["mega-virus", "genius", "loose-bolt", "repair-yes", "virus-spreader", "virus-dealer"];
-const DR_PLAY_STEPS =
-  "เล่นรอบแรกให้จบ: Player 1, 2, 3 วาง Walk (ใบแรก) คว่ำ → เปิดทีละคน → จบรอบ → หน้าแลกการ์ด กด แลกการ์ด → ไปขั้น Hack → ทุกคนกด ไม่ใช้ Hack · ส่งต่อ → ไปขั้นจั่ว Virus";
+const START = { fall: 0, crash: 0, "no-move": 0, "return-home": 0, "oil-master": 0, "straight-line": 0, chaos: 0 };
+const RULES = {}; // ค่าเริ่มต้นเสมอ ไม่ขึ้นกับตัวเลขที่ปรับไว้
+const PLACE = "Player 1 และ 2 กดเริ่มวางการ์ด เลือก Walk ใบแรก แล้วยืนยัน";
 
 export const DEV_SCENARIOS = [
   {
-    id: "draw-swap-basic",
-    title: "1. สลับ Virus ได้เฉพาะคนที่มี 2 ใบ",
-    summary:
-      "Player 1 และ 2 มี Virus 2 ใบ (สลับได้) / Player 3 มี 1 ใบ (สลับไม่ได้ ได้จั่วเติมตอนจบขั้น) (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
-    robo: { row: 4, col: 2, facing: "RIGHT" },
-    obstacles: [],
-    cards: DR_CARDS,
-    virus: {
-      hands: [
-        ["jump", "backtrack"],
-        ["broken-leg", "anti-virus"],
-        ["broken-leg"],
-      ],
-      drawPile: DR_DRAW,
-      discardPile: [],
-    },
-    steps: [
-      DR_PLAY_STEPS,
-      "Player 1 (มี Virus 2 ใบ): ฉันคือ Player 1 · ดูมือ Virus → ลองกดปุ่ม เลือก Virus ที่จะสลับก่อน (กดไม่ได้) → เลือก กระโดด → สลับใต้กอง + จั่วใหม่ 1 ใบ → ดูผลลัพธ์ → รับทราบ · ส่งต่อ",
-      "Player 2 (มี 2 ใบ): กด ไม่สลับ · ส่งต่อ",
-      "Player 3 (มี 1 ใบ): การ์ดเป็นสีเทาและไม่มีปุ่มสลับ → กด ส่งต่อ",
-      "หน้าสรุป → จั่วเติมมือ · เริ่มรอบใหม่ → Player 1, 2, 3 เริ่มวางการ์ดตามลำดับ → เปิด Hand ดู Virus ของแต่ละคน",
-    ],
-    expect: [
-      "ข้อ 2: ผลลัพธ์บอก ใส่ใต้กอง: กระโดด · จั่วได้: โคตรไวรัส / มือใหม่ = ย้อนรอย, โคตรไวรัส (เห็นเฉพาะ Player 1)",
-      "ข้อ 4: หน้าของ Player 3 บอก สลับไม่ได้ในรอบนี้ มือ Virus 1 ใบ (ขาหัก) ปุ่มกดไม่ได้ และมีปุ่ม ส่งต่อ ปุ่มเดียว",
-      "ข้อ 5: สรุปสาธารณะ มีผู้เล่น 1 คนสลับ Virus ใต้กอง (ไม่บอกว่าใคร) / Virus: Player 1 = ย้อนรอย, โคตรไวรัส / Player 2 = ขาหัก, แอนตี้ไวรัส (ไม่เปลี่ยน) / Player 3 = ขาหัก, อัจฉริยะ! (จั่วเติมให้ครบ 2 ใบตอนจบขั้น) / ในตาวางการ์ดของ Program ไม่มีปุ่ม ใต้กอง + จั่วใหม่ อีกต่อไป และมีข้อความบอกว่าสลับทำในขั้นจั่ว Virus",
-    ],
+    ...base,
+    id: "win-mission",
+    title: "1. ชนะด้วยภารกิจ",
+    summary: "Player 1 ถือภารกิจตกแมพ (ทำไปแล้ว 1/2) Robo อยู่ขอบบนหันขึ้น",
+    robo: { row: 0, col: 4, facing: "UP" },
+    match: { rules: RULES, missionIds: ["fall", "chaos"], progress: { ...START, fall: 1 } },
+    steps: [PLACE, "เปิดการ์ดของ Player 1 แล้วกดจบตา"],
+    expect: ["หน้าจบเกม ผู้ชนะ Player 1 (ทำภารกิจครบ) ได้ 3 คะแนน", "ไม่มีตาของ Player 2 และไม่มีแลกการ์ด"],
   },
   {
-    id: "draw-three",
-    title: "2. มี Virus 3 ใบ สลับได้ + คนมือว่างจั่ว 2 ใบ",
-    summary:
-      "Player 2 มี Virus 3 ใบ สลับแล้วยังมี 3 ใบ / Player 3 มี 0 ใบ จั่วให้ครบ 2 ใบตอนจบขั้น (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
+    ...base,
+    id: "win-score",
+    title: "2. ชนะด้วยคะแนน",
+    summary: "Player 1 มี 12 คะแนน เป้า 15",
     robo: { row: 4, col: 2, facing: "RIGHT" },
-    obstacles: [],
-    cards: DR_CARDS,
-    virus: {
-      hands: [
-        ["backtrack", "loose-bolt"],
-        ["broken-leg", "anti-virus", "jump"],
-        [],
-      ],
-      drawPile: DR_DRAW,
-      discardPile: [],
-    },
-    steps: [
-      DR_PLAY_STEPS,
-      "Player 1 (2 ใบ): กด ไม่สลับ · ส่งต่อ",
-      "Player 2 (3 ใบ): เลือก ขาหัก → สลับใต้กอง + จั่วใหม่ 1 ใบ → รับทราบ · ส่งต่อ",
-      "Player 3 (0 ใบ): กด ส่งต่อ",
-      "หน้าสรุป → จั่วเติมมือ · เริ่มรอบใหม่ → เปิด Hand ดู Virus ของแต่ละคน",
-    ],
-    expect: [
-      "ข้อ 3: Player 2 เห็น Virus 3 ใบ (ขาหัก, แอนตี้ไวรัส, กระโดด) เลือกสลับได้ / หลังสลับบอก ใส่ใต้กอง: ขาหัก · จั่วได้: โคตรไวรัส และมือใหม่ยังมี 3 ใบ (แอนตี้ไวรัส, กระโดด, โคตรไวรัส) ไม่ถูกบังคับให้เหลือ 2",
-      "ข้อ 4: หน้าของ Player 3 แสดง VIRUS CARDS (0) · สลับไม่ได้ · มือ Virus ว่าง",
-      "ข้อ 5: Virus Player 1 = ย้อนรอย, น็อตหลุด (ไม่เปลี่ยน) / Player 2 = แอนตี้ไวรัส, กระโดด, โคตรไวรัส (3 ใบ ไม่จั่วเพิ่ม) / Player 3 จั่วเติม 2 ใบ = อัจฉริยะ!, น็อตหลุด",
-    ],
+    match: { rules: RULES, missionIds: ["fall", "return-home"], scores: [12, 5] },
+    steps: [PLACE, "เปิดการ์ดของ Player 1 แล้วกดจบตา"],
+    expect: ["ก่อนเริ่ม คะแนน 12 / 15 และ 5 / 15", "ผู้ชนะ Player 1 (คะแนนถึงเป้า) 15 คะแนน"],
   },
   {
-    id: "draw-after-hack",
-    title: "3. ม้าโทรจันก่อน แล้วสิทธิ์สลับตัดสินจากมือหลัง Hack",
-    summary:
-      "Player 1 ใช้ ม้าโทรจัน ส่ง Virus ให้ Player 2 → Player 1 เหลือ 0 ใบ (สลับไม่ได้) / Player 2 มี 3 ใบ (สลับได้) / Player 3 มี 1 ใบ (ใช้ผู้เล่น 3 คนแรก)",
-    playerCount: 3,
-    boardSize: 9,
+    ...base,
+    id: "end-crash",
+    title: "3. Crash ครบ 3 นับคะแนน",
+    summary: "Crash แล้ว 2 ครั้ง Player 1 มี 4 คะแนน Player 2 มี 9 คะแนน",
+    robo: { row: 0, col: 4, facing: "UP" },
+    crashCount: 2,
+    match: { rules: RULES, missionIds: ["return-home", "chaos"], scores: [4, 9] },
+    steps: [PLACE, "เปิดการ์ดของ Player 1 แล้วกดจบตา"],
+    expect: ["ผู้ชนะ Player 2 (พังครบ 3 ครั้ง จึงนับคะแนน)", "คะแนน 7 ต่อ 9"],
+  },
+  {
+    ...base,
+    id: "spy",
+    title: "4. ตัวนับภารกิจ + ยอดสายลับ",
+    summary: "Player 1 มียอดสายลับ ภารกิจ No Movement / Player 2 ภารกิจ Straight Line",
     robo: { row: 4, col: 2, facing: "RIGHT" },
-    obstacles: [],
-    cards: DR_CARDS,
-    virus: {
-      hands: [
-        ["trojan-horse", "jump"],
-        ["broken-leg", "anti-virus"],
-        ["backtrack"],
-      ],
-      drawPile: DR_DRAW,
-      discardPile: [],
-    },
+    virus: { hands: [["super-spy", "broken-leg"], ["broken-leg", "anti-virus"]], drawPile: ["jump", "jump"], discardPile: [] },
+    match: { rules: RULES, missionIds: ["no-move", "straight-line"] },
     steps: [
-      "เล่นรอบแรกให้จบจนถึงขั้น Hack: Player 1, 2, 3 วาง Walk คว่ำ → เปิดทีละคน → จบรอบ → แลกการ์ด → ไปขั้น Hack",
-      "Player 1: ใช้ ม้าโทรจัน → Player 2 → เลือก กระโดด → ยืนยันส่ง Virus",
-      "Player 2 และ Player 3: กด ไม่ใช้ Hack · ส่งต่อ → ไปขั้นจั่ว Virus",
-      "Player 1 (เหลือ 0 ใบ): กด ส่งต่อ / Player 2 (ตอนนี้มี 3 ใบ): เลือก ขาหัก → สลับใต้กอง + จั่วใหม่ 1 ใบ → รับทราบ · ส่งต่อ / Player 3 (1 ใบ): กด ส่งต่อ",
-      "หน้าสรุป → จั่วเติมมือ · เริ่มรอบใหม่ → เปิด Hand ดู Virus ของแต่ละคน",
+      "Player 1 กดเริ่มวางการ์ด แล้วกด เปิด Secret Mission",
+      "ทั้งสองคนวาง Walk → เปิดทีละคน → จบรอบ → แลกการ์ด → ไปขั้น Hack",
+      "Player 1 ใช้ ยอดสายลับ กับ Player 2",
+      "Player 2 ข้าม → ขั้นจั่ว Virus → รอบใหม่",
     ],
-    expect: [
-      "ข้อ 4: Player 1 เห็น VIRUS CARDS (0) สลับไม่ได้ / Player 2 เห็น 3 ใบ (ขาหัก, แอนตี้ไวรัส, กระโดด ที่ได้จากม้าโทรจัน) สลับได้ — สิทธิ์สลับดูจากมือ ณ ตอนถึงตาหลัง Hack ไม่ใช่มือตอนต้นรอบ",
-      "ข้อ 5: Virus Player 1 จั่วเติม 2 ใบ = อัจฉริยะ!, น็อตหลุด / Player 2 = แอนตี้ไวรัส, กระโดด, โคตรไวรัส / Player 3 = ย้อนรอย, ซ่อมได้ใช่ไหม? (จั่วเติม 1 ใบ) / หน้าส่งเครื่องรอบใหม่มีข้อความ Hack: Player 1 ใช้ ม้าโทรจัน กับ Player 2 และ สลับ Virus ใต้กอง 1 คน",
-    ],
+    expect: ["Secret Mission ของ Player 1 มีความคืบหน้า 0 / 2", "ยอดสายลับเห็นภารกิจ Straight Line 6 ช่อง (ไม่มีตัวนับ)", "รอบใหม่ คะแนน 3 / 15 ทั้งสองคน"],
   },
 ];
 

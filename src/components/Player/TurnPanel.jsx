@@ -31,6 +31,8 @@ function TurnPanel({
   turnActive,
   handOpen,
   missionOpen,
+  missionProgress,
+  crashLimit = CRASH_LIMIT,
   crashCount,
   lastMove,
   pendingWarp,
@@ -284,9 +286,10 @@ function TurnPanel({
           {!isReveal && missionOpen && (
             <div className="private-card mission-card">
               <div className="private-card-title">
-                SECRET MISSION <span>· ข้อมูลทดสอบชั่วคราว</span>
+                SECRET MISSION
               </div>
               <div className="mission-name">{currentPlayer.mission}</div>
+              <p className="private-note">{missionProgress}</p>
               <p className="private-note">เห็นได้เฉพาะ {currentPlayer.name} เท่านั้น</p>
             </div>
           )}
@@ -308,7 +311,7 @@ function TurnPanel({
 
             <div className="crash-counter" aria-live="polite">
               <span className="crash-label">CRASH</span>
-              <strong>{crashCount} / {CRASH_LIMIT}</strong>
+              <strong>{crashCount} / {crashLimit}</strong>
               <span className="crash-note">แสดงผลอย่างเดียว</span>
             </div>
 

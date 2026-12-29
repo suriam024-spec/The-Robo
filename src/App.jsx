@@ -17,7 +17,6 @@ import TurnDirectionScreen from './components/Player/TurnDirectionScreen.jsx'
 import TurnPanel from './components/Player/TurnPanel.jsx'
 import RoboDirectionPanel from './components/Robo/RoboDirectionPanel.jsx'
 import {
-  CRASH_LIMIT,
   DEFAULT_BOARD_SIZE,
   DEFAULT_PLAYER_COUNT,
   MAX_PLAYERS,
@@ -30,7 +29,13 @@ import {
   buildScenarioObstacles,
   buildScenarioVirusState,
 } from './data/devScenarios.js'
-import { dealPlaceholders } from './data/placeholders.js'
+import { loadRules, saveRules } from './data/ruleSettings.js'
+import { createRules } from './data/gameConfig.js'
+import { createMatch } from './game/rules/victory.js'
+import { describeMission, describeProgress } from './utils/missionText.js'
+import RuleSettingsScreen from './components/Match/RuleSettingsScreen.jsx'
+import ScorePanel from './components/Match/ScorePanel.jsx'
+import GameOverScreen from './components/Match/GameOverScreen.jsx'
 import {
   createRobo,
   getStartPosition,
@@ -197,6 +202,10 @@ function App() {
   const [draw, setDraw] = useState(null)
   const [drawUi, setDrawUi] = useState(emptyDrawUi)
 
+  // ภารกิจ คะแนน และจบเกม (M6.1)
+  const [match, setMatch] = useState(null)
+  const [rules, setRules] = useState(loadRules)
+
   // Obstacle Setup (M3.2)
   const [obstacleHands, setObstacleHands] = useState([]) // มือที่เหลือของผู้เล่นแต่ละคน
   const [placedObstacles, setPlacedObstacles] = useState([])
@@ -325,6 +334,19 @@ function App() {
     saveCounts(VIRUS_COUNTS_STORAGE_KEY, next)
   }
 
+  function handleChangeRules(next) {
+    setRules(next)
+    saveRules(next)
+  }
+
+  // สร้างเกม: แจกภารกิจตามชนิด Obstacle ของเกมนี้ แล้วเขียนข้อความภารกิจลงผู้เล่น
+  function startMatch(list, obstacleTypeIds, preset = {}) {
+    const matchRules = createRules(preset.rules ?? rules)
+    const created = { ...createMatch({ playerCount: list.length, obstacleTypeIds, rules: matchRules }), ...preset, rules: matchRules }
+    setMatch(created)
+    setPlayers(list.map((player, index) => ({ ...player, mission: describeMission(created.missionIds[index], matchRules) })))
+  }
+
   function resetRobo() {
     setRobo(createRobo(boardSize, direction))
     setCrashCount(0)
@@ -336,6 +358,7 @@ function App() {
   }
 
   function resetCards() {
+    setMatch(null)
     setCardState(null)
     setCardPlayed(false)
     setCardLog('')
@@ -382,6 +405,7 @@ function App() {
       hack,
       draw,
       cardLog,
+      match,
     }
   }
 
@@ -408,6 +432,7 @@ function App() {
     protectCount: setProtectCount,
     hack: setHack,
     draw: setDraw,
+    match: setMatch,
   }
   function applyTurnPatch(patch) {
     for (const [key, value] of Object.entries(patch)) turnSetters[key](value)
@@ -564,7 +589,6 @@ function App() {
     const readyPlayers = setupPlayers.map((player, index) => ({
       id: player.id,
       name: player.name.trim() || `Player ${index + 1}`,
-      ...dealPlaceholders(index),
     }))
     const randomFirst = Math.floor(Math.random() * readyPlayers.length)
 
@@ -578,6 +602,7 @@ function App() {
     setVirusSwapped(false)
     setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
+    setMatch(null)
     setPlayers(readyPlayers)
     setFirstPlayerIndex(randomFirst)
     setCurrentIndex(randomFirst)
@@ -594,7 +619,6 @@ function App() {
     const readyPlayers = scenarioPlayers.map((player, index) => ({
       id: player.id,
       name: player.name.trim() || `Player ${index + 1}`,
-      ...dealPlaceholders(index),
     }))
 
     setBoardSize(scenario.boardSize)
@@ -614,7 +638,8 @@ function App() {
     setVirusSwapped(false)
     setVirusPlay(createVirusState())
     setAttachedVirusUid(null)
-    setPlayers(readyPlayers)
+    startMatch(readyPlayers, scenario.obstacles.map((item) => item.typeId), scenario.match)
+    setCrashCount(scenario.crashCount ?? 0)
     setFirstPlayerIndex(0)
     setCurrentIndex(0)
     setTurnDirection('RIGHT')
@@ -664,7 +689,9 @@ function App() {
     hidePrivateInfo()
 
     // M3.2: แจก Obstacle ให้ทุกคน แล้วเริ่มรอบวาง Obstacle จากผู้เล่นคนแรก
-    setObstacleHands(dealObstacles(players.length, boardSize))
+    const hands = dealObstacles(players.length, boardSize)
+    setObstacleHands(hands)
+    startMatch(players, hands.flat().map((item) => item.typeId))
     setPlacedObstacles([])
     setObstacleTurn(0)
     setSelectedObstacleUid(null)
@@ -689,7 +716,13 @@ function App() {
     const out = finishRevealAction(currentGame(), { step: turnDirectionInfo.step, withExchange: true })
     if (!out.ok) return // ต้องเลือกปลายทางของ Hole ก่อนจบตา
     applyTurnPatch(out.patch)
-    if (out.decision.roundEnds) {
+    if (out.decision.roundEnds || out.gameOver) {
+      if (out.gameOver) {
+        setTurnActive(false)
+        hidePrivateInfo()
+        setPhase('gameover')
+        return
+      }
       setTurnActive(false)
       setSelectedCardUid(null)
       setKeepSelection([])
@@ -871,7 +904,8 @@ function App() {
     phase === 'hack' ||
     phase === 'draw' ||
     phase === 'obstacle-handoff' ||
-    phase === 'card-settings'
+    phase === 'card-settings' ||
+    phase === 'rule-settings'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
   const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : robo
   const startPosition = getStartPosition(boardSize)
@@ -903,6 +937,9 @@ function App() {
               playerCount={setupPlayers.length}
               onOpen={handleOpenCardSettings}
             />
+            <button className="secondary-button" type="button" onClick={() => setPhase('rule-settings')}>
+              ปรับตัวเลขกติกา (เป้า {rules.scoreTarget} คะแนน)
+            </button>
             <button
               className="primary-button"
               type="button"
@@ -917,6 +954,24 @@ function App() {
             {import.meta.env.DEV && (
               <DevScenarioPanel scenarios={DEV_SCENARIOS} onStart={handleStartScenario} />
             )}
+          </div>
+        </>
+      )}
+
+      {phase === 'rule-settings' && (
+        <RuleSettingsScreen
+          rules={rules}
+          onChange={handleChangeRules}
+          onReset={() => handleChangeRules(createRules())}
+          onBack={handleBackToSetup}
+        />
+      )}
+
+      {phase === 'gameover' && match?.result && (
+        <>
+          <Board robo={displayRobo} boardSize={boardSize} obstacles={placedObstacles} />
+          <div className="side-stack">
+            <GameOverScreen players={players} match={match} crashCount={crashCount} onBack={handleExitScenario} />
           </div>
         </>
       )}
@@ -998,6 +1053,7 @@ function App() {
                 onExit={handleExitScenario}
               />
             )}
+            {match && <ScorePanel players={players} match={match} crashCount={crashCount} />}
             <TurnPanel
               players={players}
               currentIndex={currentIndex}
@@ -1006,6 +1062,8 @@ function App() {
               turnActive={turnActive}
               handOpen={handOpen}
               missionOpen={missionOpen}
+              missionProgress={match ? describeProgress(match, currentIndex) : ''}
+              crashLimit={match?.rules.crashLimit}
               crashCount={crashCount}
               lastMove={lastMove}
               pendingWarp={pendingWarp}
@@ -1144,7 +1202,7 @@ function App() {
             </strong>
           </span>
           <span>FACING <strong>{displayRobo.facing} {displayFacing.arrow}</strong></span>
-          <span>CRASH <strong>{crashCount} / {CRASH_LIMIT}</strong></span>
+          <span>CRASH <strong>{crashCount} / {match?.rules.crashLimit ?? rules.crashLimit}</strong></span>
         </footer>
       )}
     </main>

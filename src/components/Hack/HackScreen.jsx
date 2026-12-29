@@ -318,7 +318,7 @@ function HackScreen({
         </h2>
         <div className="private-card mission-card">
           <div className="private-card-title">
-            SECRET MISSION <span>· ข้อมูลทดสอบชั่วคราว · เห็นหน้านี้ได้เฉพาะ {hackerName}</span>
+            SECRET MISSION <span>· เห็นหน้านี้ได้เฉพาะ {hackerName}</span>
           </div>
           <div className="mission-name">{spyMission}</div>
         </div>
