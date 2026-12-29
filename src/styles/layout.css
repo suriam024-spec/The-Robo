@@ -61,3 +61,10 @@
   background: #2b3126;
   color: #aab39d;
 }
+
+/* อนิเมชันหุ่น */
+.robo-token { animation: robo-hop 0.22s ease-out; }
+@keyframes robo-hop { from { transform: scale(0.55); opacity: 0.3; } to { transform: scale(1); opacity: 1; } }
+.game-shell.robo-moving .end-turn-button { pointer-events: none; filter: grayscale(1) brightness(0.7); }
+.speed-select { font: inherit; color: inherit; background: #1b1f1b; border: 1px solid #41463e; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .robo-token { animation: none; } }

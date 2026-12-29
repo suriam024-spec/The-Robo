@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './styles/main.css'
+import { useRoboAnimation } from './utils/useRoboAnimation.js'
 import Board from './components/Board/Board.jsx'
 import BoardSizePanel from './components/Board/BoardSizePanel.jsx'
 import CardCountsSummary from './components/Cards/CardCountsSummary.jsx'
@@ -204,6 +205,7 @@ function App() {
 
   // ภารกิจ คะแนน และจบเกม (M6.1)
   const [match, setMatch] = useState(null)
+  const [stepDelay, setStepDelay] = useState(350) // ความเร็วหุ่น (มิลลิวินาทีต่อช่อง) 0 = ปิด
   const [rules, setRules] = useState(loadRules)
 
   // Obstacle Setup (M3.2)
@@ -907,12 +909,17 @@ function App() {
     phase === 'card-settings' ||
     phase === 'rule-settings'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
-  const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : robo
+  const animation = useRoboAnimation(robo, lastMove, pendingWarp, boardSize, stepDelay)
+  // จอแคบ: เลื่อนให้เห็นกระดานตอนหุ่นเริ่มเดิน
+  useEffect(() => {
+    if (animation.moving) document.querySelector('.board-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [animation.moving])
+  const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : animation.robo
   const startPosition = getStartPosition(boardSize)
   const displayFacing = getDirectionInfo(displayRobo.facing)
 
   return (
-    <main className={`game-shell ${isScreenMode ? 'screen-mode' : ''}`}>
+    <main className={`game-shell ${isScreenMode ? 'screen-mode' : ''} ${animation.moving ? 'robo-moving' : ''}`}>
       <header className="game-header">
         <div className="eyebrow">BOARD GAME PROTOTYPE</div>
         <h1>The Robo</h1>
@@ -1192,6 +1199,15 @@ function App() {
 
       {!isScreenMode && (
         <footer className="game-footer">
+          <label>
+            ความเร็วหุ่น{' '}
+            <select className="speed-select" value={stepDelay} onChange={(event) => setStepDelay(Number(event.target.value))}>
+              <option value={600}>ช้า</option>
+              <option value={350}>ปกติ</option>
+              <option value={200}>เร็ว</option>
+              <option value={0}>ปิด</option>
+            </select>
+          </label>
           <span>
             ROBO POSITION{' '}
             <strong>
