@@ -68,7 +68,7 @@ function RuleSettingsScreen({ rules, onChange, onReset, onBack }) {
           ))}
         </div>
         <Toggle label="การ์ดที่โดนโคตรไวรัสยกเลิกก็ได้คะแนน" checked={rules.scoreCancelledCard} onChange={(v) => set({ scoreCancelledCard: v })} />
-        <Toggle label="No Movement ต้องนิ่งติดกัน" checked={rules.noMoveConsecutive} onChange={(v) => set({ noMoveConsecutive: v })} />
+        <Toggle label="No Movement ต้องเป็นรอบติดกัน" checked={rules.noMoveConsecutive} onChange={(v) => set({ noMoveConsecutive: v })} />
         <div className="screen-actions">
           <button className="secondary-button" type="button" onClick={onReset}>คืนค่าเริ่มต้น</button>
           <button className="primary-button" type="button" onClick={onBack}>← กลับหน้าตั้งค่า</button>

@@ -115,21 +115,36 @@ test("Oil ชำรุด / Obstacle ชำรุด ไม่นับ", () => 
   const p = playTurn(placeAll(g)).match.progress;
   assert.deepEqual([p["oil-master"], p.chaos], [0, 0]);
 });
-test("No Movement: หันเฉย ๆ / ติด Wall นับ, เดินไม่นับ", () => {
-  assert.equal(progress({ cards: ["turn-left", "walk"] })["no-move"], 1);
-  assert.equal(progress({ cards: ["walk", "walk"], obstacles: [["wall", 3, 4]] })["no-move"], 1);
-  assert.equal(progress({ cards: ["walk", "walk"] })["no-move"], 0);
+test("No Movement: ทั้งรอบลงการ์ดหันและไม่ออกจากช่อง นับ 1", () => {
+  let g = placeAll(makeGame({ cards: ["turn-left", "turn-right", "turn-around"] }));
+  g = playTurn(playTurn(g));
+  assert.equal(g.match.progress["no-move"], 0); // ยังไม่จบรอบ
+  g = playTurn(g);
+  assert.equal(g.match.progress["no-move"], 1);
 });
-test("No Movement: เดินออกแล้วถูก Spring ดีดกลับที่เดิม = ขยับ", () => {
-  const g = run({ cards: ["walk-plus", "walk"], obstacles: [["spring", 2, 4]] });
-  assert.deepEqual([g.robo.row, g.robo.col], [4, 4]);
+test("No Movement: มีการ์ดเดินในรอบ (แม้ติด Wall) ไม่นับ ไม่ว่าจะลงก่อนหรือหลัง", () => {
+  for (const cards of [["turn-left", "walk"], ["walk", "turn-left"]]) {
+    for (const obstacles of [[], [["wall", 3, 4]]]) {
+      let g = placeAll(makeGame({ cards, obstacles }));
+      g = playTurn(playTurn(g));
+      assert.equal(g.match.progress["no-move"], 0, `${cards} ${obstacles}`);
+    }
+  }
+});
+test("No Movement: เดินออกแล้วถูก Spring ดีดกลับที่เดิม ไม่นับ", () => {
+  let g = placeAll(makeGame({ cards: ["walk-plus", "turn-left"], obstacles: [["spring", 2, 4]] }));
+  g = playTurn(playTurn(g));
   assert.equal(g.match.progress["no-move"], 0);
 });
-test("No Movement: สะสม (ค่าเริ่มต้น) / เปิดโหมดติดกันแล้วเดินคั่นจะล้าง", () => {
-  for (const [consecutive, expected] of [[false, 2], [true, 1]]) {
-    let g = placeAll(makeGame({ cards: ["turn-left", "walk", "turn-right"], rules: { noMoveConsecutive: consecutive } }));
-    g = playTurn(playTurn(playTurn(g)));
-    assert.equal(g.match.progress["no-move"], expected);
+test("No Movement: สะสมข้ามรอบ / เปิดโหมดติดกันแล้วรอบที่เสียจะล้าง", () => {
+  const turn = (typeId) => ({ typeId, start: { row: 4, col: 4 }, end: { row: 4, col: 4 }, segments: [] });
+  for (const [noMoveConsecutive, expected] of [[false, 1], [true, 0]]) {
+    const rules = createRules({ noMoveConsecutive });
+    let state = { progress: createProgress(), line: { dir: null, cells: 0 }, roundStill: true };
+    for (const typeId of ["turn-left", "walk"])
+      state = countTurn({ ...state, turn: turn(typeId), boardSize: 9, rules, roundEnds: true });
+    assert.equal(state.progress["no-move"], expected);
+    assert.equal(state.roundStill, true);
   }
 });
 test("Return Home: เดินจบที่จุดเริ่ม นับ / เดินผ่าน / ยืนอยู่แล้วหัน ไม่นับ", () => {
@@ -190,9 +205,9 @@ test("Return Home: เริ่มตาที่จุดเริ่มอย�
   assert.equal(out.progress["return-home"], 0);
 });
 test("Virus ซ่อม Scrap ใต้ Robo (Robo ไม่ออกจากช่อง) ยังนับ No Movement", () => {
-  const g = makeGame({ cards: ["turn-left", "walk"], viruses: ["repair-yes"], obstacles: [["scrap", 4, 4]] });
+  const g = makeGame({ cards: ["turn-left", "turn-right"], viruses: ["repair-yes"], obstacles: [["scrap", 4, 4]] });
   g.placedObstacles[0].damagedTurns = 1;
-  const p = playTurn(placeAll(g)).match.progress;
+  const p = playTurn(playTurn(placeAll(g))).match.progress;
   assert.deepEqual([p["no-move"], p.chaos], [1, 1]);
 });
 test("น็อตหลุด + ซ่อม Hole ใต้ Robo แล้ววาร์ป จากนั้นหันเฉย ๆ = ขยับ", () => {

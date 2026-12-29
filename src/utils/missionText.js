@@ -2,7 +2,7 @@
 const TEXT = {
   fall: (n) => `หุ่นยนต์ตกแมพ ${n} ครั้ง`,
   crash: (n) => `หุ่นยนต์พัง ${n} ครั้ง`,
-  'no-move': (n) => `No Movement: จบตาโดย Robo ไม่ออกจากช่อง ${n} ครั้ง`,
+  'no-move': (n) => `No Movement: ${n} รอบ ที่ทุกคนลงการ์ดหันและ Robo ไม่ออกจากช่อง`,
   'return-home': (n) => `Return Home: เดินกลับมาจบที่ Starting Point ${n} ครั้ง`,
   'oil-master': (n) => `Oil Master: The Oil ทำงาน ${n} ครั้ง`,
   'straight-line': (n) => `Straight Line: เดินตรง ${n} ช่องโดยไม่เปลี่ยนทิศ`,

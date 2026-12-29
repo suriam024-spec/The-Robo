@@ -1,7 +1,7 @@
 // M6.1 — Secret Mission: นิยามภารกิจ, บันทึกเหตุการณ์ของ Robo ในตา, นับความคืบหน้า (ฟังก์ชันล้วน ไม่มี React)
 // ตัวนับเป็นของ Robo ตัวเดียว นับจากทุกตา ไม่ว่าใครทำให้เกิด
 //   fall / crash / oil-master  นับได้สูงสุดตาละ 1
-//   no-move        ตาที่เปิดการ์ดแล้ว Robo ไม่ออกจากช่องเลย (หันได้)
+//   no-move        นับเป็น "รอบ": ทุกใบที่เปิดในรอบต้องเป็นการ์ดหัน และ Robo ไม่ออกจากช่องเลยทั้งรอบ
 //   return-home    เริ่มตาที่ช่องอื่น แล้ว "เดิน" จบตรง Starting Point (ไม่นับ Hole/Magnet/Spring/Reset/Crash/Virus ซ่อม)
 //   straight-line  จำนวนช่องที่เดินทิศเดียวต่อเนื่อง (ข้ามตาได้) หัน/วาร์ป/ดูด/ดีด/พัง เริ่มใหม่
 //   chaos          Obstacle ทำงานหรือขวาง 1 ครั้ง = 1 (ตาเดียวได้หลายครั้ง)
@@ -93,7 +93,7 @@ export function recordSegments(match, segments, finalRobo, extra = {}) {
 const same = (a, b) => a.row === b.row && a.col === b.col;
 
 // คืน { progress, line } ใหม่ (line = เส้นตรงที่กำลังนับ { dir, cells })
-export function countTurn({ progress, line, turn, boardSize, rules }) {
+export function countTurn({ progress, line, turn, boardSize, rules, roundStill = true, roundEnds = false }) {
   const next = { ...progress };
   let { dir, cells } = line;
   let best = next["straight-line"];
@@ -122,13 +122,12 @@ export function countTurn({ progress, line, turn, boardSize, rules }) {
   }
   next["straight-line"] = best;
 
+  let still = roundStill;
   if (turn.typeId) {
     const moved =
       !same(turn.start, turn.end) ||
       segments.some((item) => item.walked || item.interrupted || !same(item.from, item.to));
-    if (!moved) next["no-move"] += 1;
-    else if (rules.noMoveConsecutive && next["no-move"] < rules.missionNeeds["no-move"])
-      next["no-move"] = 0;
+    still = still && !moved && turn.typeId.startsWith("turn-");
 
     const home = getStartPosition(boardSize);
     const walkedHome = segments.some(
@@ -138,7 +137,15 @@ export function countTurn({ progress, line, turn, boardSize, rules }) {
     if (walkedHome && !same(turn.start, home) && same(turn.end, home)) next["return-home"] += 1;
   }
 
-  return { progress: next, line: { dir, cells } };
+  // No Movement ตัดสินเมื่อจบรอบ
+  if (roundEnds) {
+    if (still) next["no-move"] += 1;
+    else if (rules.noMoveConsecutive && next["no-move"] < rules.missionNeeds["no-move"])
+      next["no-move"] = 0;
+    still = true;
+  }
+
+  return { progress: next, line: { dir, cells }, roundStill: still };
 }
 
 export function isMissionDone(missionId, progress, rules) {

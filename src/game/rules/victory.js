@@ -1,7 +1,9 @@
 // M6.1 — สร้างเกม (match), ปิดตา และตัดสินผู้ชนะ (ฟังก์ชันล้วน)
 // ลำดับตัดสินหลังจบแต่ละตา:
-//   1. ใครทำภารกิจครบ หรือคะแนนถึงเป้า → คนคะแนนสูงสุดในกลุ่มนั้นชนะ เท่ากันชนะร่วม
-//   2. ไม่มีใครเข้าข้อ 1 แต่ Crash ครบ → คนคะแนนสูงสุดของทั้งโต๊ะชนะ
+//   1. มีคนทำภารกิจครบ → ชนะก่อนคะแนน (ครบหลายคน คะแนนสูงกว่าชนะ)
+//   2. ไม่มีใครครบภารกิจ แต่มีคนคะแนนถึงเป้า → คะแนนสูงสุดในกลุ่มนั้นชนะ
+//   3. ไม่เข้าข้อ 1-2 แต่ Crash ครบ → คะแนนสูงสุดของทั้งโต๊ะชนะ
+//   คะแนนเท่ากัน = ชนะร่วม
 import { createRules } from "../../data/gameConfig.js";
 import { countTurn, createProgress, dealMissions, isMissionDone } from "../missions/missions.js";
 import { addTurnScore } from "../scoring/scoring.js";
@@ -13,6 +15,7 @@ export function createMatch({ playerCount, obstacleTypeIds, rules = createRules(
     scores: Array.from({ length: playerCount }, () => 0),
     progress: createProgress(),
     line: { dir: null, cells: 0 },
+    roundStill: true, // รอบปัจจุบันยังไม่มีใครทำให้ No Movement เสีย
     turn: null,
     result: null, // { winners: [ลำดับผู้เล่น], reason: 'goal' | 'crash', achievers, reached }
   };
@@ -22,7 +25,7 @@ export function checkVictory({ missionIds, scores, progress, crashCount, rules }
   const all = scores.map((_, index) => index);
   const achievers = all.filter((index) => isMissionDone(missionIds[index], progress, rules));
   const reached = all.filter((index) => scores[index] >= rules.scoreTarget);
-  let candidates = all.filter((index) => achievers.includes(index) || reached.includes(index));
+  let candidates = achievers.length > 0 ? achievers : reached;
   let reason = "goal";
   if (candidates.length === 0) {
     if (crashCount < rules.crashLimit) return null;
@@ -39,11 +42,13 @@ export function checkVictory({ missionIds, scores, progress, crashCount, rules }
 }
 
 // จบตา: บวกคะแนน → นับภารกิจ → ตัดสิน คืน match ใหม่
-export function settleTurn(match, { boardSize, crashCount }) {
+export function settleTurn(match, { boardSize, crashCount, roundEnds }) {
   const { turn, rules } = match;
   if (!turn || match.result) return match;
   const scores = addTurnScore(match.scores, turn, rules);
-  const { progress, line } = countTurn({
+  const { progress, line, roundStill } = countTurn({
+    roundStill: match.roundStill,
+    roundEnds,
     progress: match.progress,
     line: match.line,
     turn,
@@ -57,5 +62,5 @@ export function settleTurn(match, { boardSize, crashCount }) {
     crashCount,
     rules,
   });
-  return { ...match, scores, progress, line, turn: null, result };
+  return { ...match, scores, progress, line, roundStill, turn: null, result };
 }

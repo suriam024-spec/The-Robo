@@ -260,6 +260,7 @@ export function finishRevealAction(
     patch.match = settleTurn(game.match, {
       boardSize: game.boardSize,
       crashCount: game.crashCount,
+      roundEnds: decision.roundEnds,
     });
   }
   const gameOver = Boolean(patch.match?.result);
