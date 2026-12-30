@@ -911,7 +911,7 @@ function App() {
     phase === 'settings' ||
     phase === 'test'
   // หน้า Setup แสดงตัวอย่าง Robo ตามขนาดและทิศที่เลือก, ตอนเล่นใช้ตำแหน่งจริงจาก State
-  const animation = useRoboAnimation(robo, lastMove, pendingWarp, boardSize, stepDelay)
+  const animation = useRoboAnimation(robo, lastMove, pendingWarp, boardSize, stepDelay, placedObstacles)
   // จอแคบ: เลื่อนให้เห็นกระดานตอนหุ่นเริ่มเดิน
   useEffect(() => {
     if (animation.moving) document.querySelector('.board-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -919,14 +919,16 @@ function App() {
   const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : animation.robo
   // ช่วงเปิดการ์ด: เดินและจบตาเองทุกใบ (รวมใบสุดท้ายและตอน Crash จบรอบ) หยุดเฉพาะตอนต้องเลือก Hole
   const revealing = phase === 'board' && (programStage === 'reveal' || programStage === 'done')
-  const autoStep = revealing && !pendingWarp ? (cardPlayed ? 'end' : 'reveal') : null
+  // ใบสุดท้ายของรอบ / Crash จบรอบ: หยุดรอให้กดปุ่มเอง
+  const lastOfRound = programStage === 'done' || roundForcedEnd
+  const autoStep = revealing && !pendingWarp ? (cardPlayed ? (lastOfRound ? 'wait' : 'end') : 'reveal') : null
   const autoKey = `${autoStep}-${program?.revealedCount}`
   const autoAction = useRef(null)
   useEffect(() => {
     autoAction.current = autoStep === 'end' ? handleEndTurn : handleReveal
   })
   useEffect(() => {
-    if (!autoStep || animation.moving) return undefined
+    if (!autoStep || autoStep === 'wait' || animation.moving) return undefined
     const timer = window.setTimeout(() => autoAction.current(), autoStep === 'reveal' ? 900 : 1600)
     return () => window.clearTimeout(timer)
   }, [autoStep, autoKey, animation.moving])
@@ -1065,9 +1067,14 @@ function App() {
           <Board
             robo={displayRobo}
             boardSize={boardSize}
-            obstacles={placedObstacles}
+            obstacles={animation.obstacles}
             warpOptions={pendingWarp ? pendingWarp.destinations : []}
           />
+          {autoStep === 'wait' && !animation.moving && (
+            <button className="primary-button sheet-fab" type="button" onClick={handleEndTurn}>
+              ไปต่อ ▶ แลกการ์ด
+            </button>
+          )}
           <GameSheet
             key={`${currentIndex}-${turnActive}-${programStage}`}
             title={`ตาของ ${players[currentIndex].name}`}

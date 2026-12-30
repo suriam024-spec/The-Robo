@@ -120,3 +120,9 @@
   .game-shell.board-page { padding-right: 340px; width: 100%; box-sizing: border-box; }
   .board-page > .turn-log { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 320px; max-height: none; }
 }
+
+/* บันทึกเหตุการณ์อยู่ด้านขวา (ทั้งหน้ากระดานและหน้าแลกการ์ด) เมื่อจอกว้างพอ */
+@media (min-width: 900px) {
+  .game-shell.board-page, .game-shell:has(> .turn-log) { box-sizing: border-box; width: 100%; max-width: none; padding-left: 12px; padding-right: 332px; }
+  .game-shell > .turn-log { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 308px; max-height: none; }
+}
