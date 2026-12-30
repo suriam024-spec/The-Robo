@@ -46,7 +46,7 @@ export const DEV_SCENARIOS = [
     summary: "Player 1 ถือภารกิจตกแมพ (ทำไปแล้ว 1/2) Robo อยู่ขอบบนหันขึ้น",
     robo: { row: 0, col: 4, facing: "UP" },
     match: { rules: RULES, missionIds: ["fall", "chaos"], progress: { ...START, fall: 1 } },
-    steps: [PLACE, "เปิดการ์ดของ Player 1 แล้วกดจบตา"],
+    steps: [PLACE, "การ์ดเปิดและเดินเอง เสร็จแล้วกด ไปต่อ"],
     expect: ["หน้าจบเกม ผู้ชนะ Player 1 (ทำภารกิจครบ) ได้ 3 คะแนน", "ไม่มีตาของ Player 2 และไม่มีแลกการ์ด"],
   },
   {
@@ -56,8 +56,8 @@ export const DEV_SCENARIOS = [
     summary: "Player 1 มี 12 คะแนน เป้า 15",
     robo: { row: 4, col: 2, facing: "RIGHT" },
     match: { rules: RULES, missionIds: ["fall", "return-home"], scores: [12, 5] },
-    steps: [PLACE, "เปิดการ์ดของ Player 1 แล้วกดจบตา"],
-    expect: ["ก่อนเริ่ม คะแนน 12 / 15 และ 5 / 15", "ผู้ชนะ Player 1 (คะแนนถึงเป้า) 15 คะแนน"],
+    steps: [PLACE, "การ์ดเปิดและเดินเอง เสร็จแล้วกด ไปต่อ"],
+    expect: ["ก่อนเริ่ม คะแนน 12 / 15 และ 5 / 15", "Player 2 ได้เล่นก่อนจบรอบ (ได้ 8 คะแนน)", "ผู้ชนะ Player 1 (คะแนนถึงเป้า) 15 คะแนน"],
   },
   {
     ...base,
@@ -67,7 +67,7 @@ export const DEV_SCENARIOS = [
     robo: { row: 0, col: 4, facing: "UP" },
     crashCount: 2,
     match: { rules: RULES, missionIds: ["return-home", "chaos"], scores: [4, 9] },
-    steps: [PLACE, "เปิดการ์ดของ Player 1 แล้วกดจบตา"],
+    steps: [PLACE, "การ์ดเปิดและเดินเอง เสร็จแล้วกด ไปต่อ"],
     expect: ["ผู้ชนะ Player 2 (พังครบ 3 ครั้ง จึงนับคะแนน)", "คะแนน 7 ต่อ 9"],
   },
   {

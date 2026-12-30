@@ -55,12 +55,10 @@ export function settleTurn(match, { boardSize, crashCount, roundEnds }) {
     boardSize,
     rules,
   });
-  const result = checkVictory({
-    missionIds: match.missionIds,
-    scores,
-    progress,
-    crashCount,
-    rules,
-  });
+  // ตัดสินเมื่อจบรอบเท่านั้น (Crash ครบ = จบรอบทันทีอยู่แล้ว) ให้ทุกคนได้เล่นครบก่อน
+  const result =
+    roundEnds || crashCount >= rules.crashLimit
+      ? checkVictory({ missionIds: match.missionIds, scores, progress, crashCount, rules })
+      : null;
   return { ...match, scores, progress, line, roundStill, turn: null, result };
 }

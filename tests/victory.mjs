@@ -86,10 +86,12 @@ test("ภารกิจครบ ชนะแม้คะแนนน้อย"
   const out = judge({ scores: [1, 9, 9], progress: { ...createProgress(), fall: 2 } });
   assert.deepEqual([out.winners, out.reason], [[0], "goal"]);
 });
-test("ภารกิจครบ + อีกคนถึงเป้า: เทียบคะแนน / เท่ากันชนะร่วม", () => {
+test("ภารกิจครบชนะคนที่คะแนนถึงเป้า / ครบหลายคนเทียบคะแนน เท่ากันชนะร่วม", () => {
   const progress = { ...createProgress(), fall: 2 };
-  assert.deepEqual(judge({ scores: [4, 15, 0], progress }).winners, [1]);
-  assert.deepEqual(judge({ scores: [15, 15, 0], progress }).winners, [0, 1]);
+  assert.deepEqual(judge({ scores: [4, 17, 0], progress }).winners, [0]);
+  const two = { ...progress, crash: 3 };
+  assert.deepEqual(judge({ scores: [4, 11, 17], progress: two }).winners, [1]);
+  assert.deepEqual(judge({ scores: [11, 11, 17], progress: two }).winners, [0, 1]);
 });
 test("Crash ครบ: คะแนนสูงสุดทั้งโต๊ะ / คนทำภารกิจครบในตานั้นชนะก่อน", () => {
   assert.deepEqual(judge({ scores: [2, 8, 8], crashCount: 3 }).winners, [1, 2]);
@@ -97,12 +99,15 @@ test("Crash ครบ: คะแนนสูงสุดทั้งโต๊ะ
   assert.deepEqual(judge({ scores: [2, 8, 8], crashCount: 3, progress: { ...createProgress(), crash: 3 } }).winners, [1]);
   assert.deepEqual(judge({ scores: [2, 8, 8], crashCount: 3, progress: { ...createProgress(), fall: 2 } }).winners, [0]);
 });
-test("จบกลางรอบ: ไม่มีแลกการ์ด ใบที่เหลือลงกองทิ้ง เปิดต่อไม่ได้", () => {
-  const g = run({ cards: ["walk", "walk", "walk"], rules: { scoreTarget: 3 }, missions: ["fall", "crash", "chaos"] });
-  assert.deepEqual(g.match.result.winners, [0]);
+test("คะแนนถึงเป้ากลางรอบ: เล่นต่อจนจบรอบ แล้วจึงตัดสิน ไม่มีแลกการ์ด", () => {
+  let g = placeAll(makeGame({ cards: ["walk-plus-plus", "walk", "turn-left"], rules: { scoreTarget: 1 }, missions: ["fall", "crash", "chaos"] }));
+  g = playTurn(g);
+  assert.equal(g.match.result, null);
+  g = playTurn(g);
+  assert.equal(g.match.result, null);
+  g = playTurn(g);
+  assert.deepEqual(g.match.result.winners, [1, 2]); // 1 / 3 / 3 คะแนน คนที่แซงทีหลังชนะได้
   assert.equal(g.program, null);
-  assert.equal(g.exchange, undefined);
-  assert.equal(g.cardState.discardPile.length, 3);
   assert.equal(revealNextAction(g, {}).ok, false);
   assert.equal(placeProgramAction(g, { cardUid: "k0" }).ok, false);
 });
@@ -166,7 +171,10 @@ test("สุ่ม 600 เกม: เกมจบได้จริง ผลต
         assert.deepEqual(g.match.scores, expected, `seed ${seed}`);
         // ผู้ตรวจแยก: เขียนเงื่อนไขจบเกมใหม่จากกติกา
         const m = g.match;
-        let group = [...expected.keys()].filter((i) => expected[i] >= target || m.progress[m.missionIds[i]] >= need[m.missionIds[i]]);
+        let group = [...expected.keys()].filter((i) => m.progress[m.missionIds[i]] >= need[m.missionIds[i]]);
+        if (group.length === 0) group = [...expected.keys()].filter((i) => expected[i] >= target);
+        const roundOver = !g.program || getProgramPhase(g.program) !== "reveal" || g.crashCount >= 3;
+        if (!roundOver) group = [];
         const byCrash = group.length === 0 && g.crashCount >= 3;
         if (byCrash) group = [...expected.keys()];
         const best = Math.max(...group.map((i) => expected[i]));

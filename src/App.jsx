@@ -1072,7 +1072,7 @@ function App() {
           />
           {autoStep === 'wait' && !animation.moving && (
             <button className="primary-button sheet-fab" type="button" onClick={handleEndTurn}>
-              ไปต่อ ▶ แลกการ์ด
+              จบรอบ · ไปต่อ ▶
             </button>
           )}
           <GameSheet
