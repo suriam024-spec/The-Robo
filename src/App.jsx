@@ -917,12 +917,9 @@ function App() {
     if (animation.moving) document.querySelector('.board-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [animation.moving])
   const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : animation.robo
-  const autoStep =
-    phase === 'board' && programStage === 'reveal' && !pendingWarp && !roundForcedEnd
-      ? cardPlayed
-        ? 'end'
-        : 'reveal'
-      : null
+  // ช่วงเปิดการ์ด: เดินและจบตาเองทุกใบ (รวมใบสุดท้ายและตอน Crash จบรอบ) หยุดเฉพาะตอนต้องเลือก Hole
+  const revealing = phase === 'board' && (programStage === 'reveal' || programStage === 'done')
+  const autoStep = revealing && !pendingWarp ? (cardPlayed ? 'end' : 'reveal') : null
   const autoKey = `${autoStep}-${program?.revealedCount}`
   const autoAction = useRef(null)
   useEffect(() => {
@@ -1212,6 +1209,8 @@ function App() {
       {['handoff', 'exchange', 'hack', 'draw'].includes(phase) && (
         <BoardPeek robo={robo} boardSize={boardSize} obstacles={placedObstacles} />
       )}
+
+      {phase === 'exchange' && <TurnLog entries={turnLog} />}
 
       {phase === 'handoff' && (
         <HandoffScreen
