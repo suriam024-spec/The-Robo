@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import './styles/main.css'
+import TurnLog from './components/Game/TurnLog.jsx'
+import { describeLastMove } from './utils/describe.js'
 import GameSheet from './components/Game/GameSheet.jsx'
 import BoardPeek from './components/Game/BoardPeek.jsx'
 import { useRoboAnimation } from './utils/useRoboAnimation.js'
@@ -206,6 +208,7 @@ function App() {
 
   // ภารกิจ คะแนน และจบเกม (M6.1)
   const [match, setMatch] = useState(null)
+  const [turnLog, setTurnLog] = useState([])
   const [stepDelay, setStepDelay] = useState(350) // ความเร็วหุ่น (มิลลิวินาทีต่อช่อง) 0 = ปิด
   const [rules, setRules] = useState(loadRules)
 
@@ -328,6 +331,7 @@ function App() {
 
   // สร้างเกม: แจกภารกิจตามชนิด Obstacle ของเกมนี้ แล้วเขียนข้อความภารกิจลงผู้เล่น
   function startMatch(list, obstacleTypeIds, preset = {}) {
+    setTurnLog([])
     const matchRules = createRules(preset.rules ?? rules)
     const created = { ...createMatch({ playerCount: list.length, obstacleTypeIds, rules: matchRules }), ...preset, rules: matchRules }
     setMatch(created)
@@ -475,7 +479,11 @@ function App() {
   // เปิดการ์ดที่วางคว่ำของผู้เล่นคนถัดไป: Robo เดินและ Virus/Obstacle ทำงานเหมือนเล่นตอนถึงตา
   function handleReveal() {
     const out = revealNextAction(currentGame(), {})
-    if (out.ok) applyTurnPatch(out.patch)
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    const who = players[program.order[program.revealedCount]]?.name ?? ''
+    const move = out.patch.lastMove
+    setTurnLog((log) => [{ who, text: move ? describeLastMove(move) : 'ไม่มีการ์ดให้เปิด' }, ...log])
   }
 
   // เลือก/ยกเลิก Virus ที่จะแนบกับ Movement ของตานี้ (แนบได้ตาละ 1 ใบ เฉพาะ Virus ที่ทำงานแล้ว (กลุ่ม 1-2) และก่อนเล่น Movement)
@@ -488,7 +496,12 @@ function App() {
 
   function handleChooseWarp(destinationUid) {
     const out = chooseWarpAction(currentGame(), { destinationUid })
-    if (out.ok) applyTurnPatch(out.patch)
+    if (!out.ok) return
+    applyTurnPatch(out.patch)
+    if (out.patch.lastMove) {
+      const moved = describeLastMove(out.patch.lastMove)
+      setTurnLog((log) => log.map((entry, index) => (index === 0 ? { ...entry, text: moved } : entry)))
+    }
   }
 
   function resetObstacles() {
@@ -698,6 +711,13 @@ function App() {
     const out = finishRevealAction(currentGame(), { step: turnDirectionInfo.step, withExchange: true })
     if (!out.ok) return // ต้องเลือกปลายทางของ Hole ก่อนจบตา
     applyTurnPatch(out.patch)
+    if (out.patch.match && match) {
+      const gained = out.patch.match.scores[currentIndex] - match.scores[currentIndex]
+      const result = [`+${gained} คะแนน`, crashCount > 0 ? `Crash สะสม ${crashCount}` : '', out.gameOver ? 'จบเกม' : '']
+        .filter(Boolean)
+        .join(' · ')
+      setTurnLog((log) => log.map((entry, index) => (index === 0 ? { ...entry, result } : entry)))
+    }
     if (out.decision.roundEnds || out.gameOver) {
       if (out.gameOver) {
         setTurnActive(false)
@@ -897,6 +917,22 @@ function App() {
     if (animation.moving) document.querySelector('.board-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [animation.moving])
   const displayRobo = phase === 'setup' ? createRobo(boardSize, direction) : animation.robo
+  const autoStep =
+    phase === 'board' && programStage === 'reveal' && !pendingWarp && !roundForcedEnd
+      ? cardPlayed
+        ? 'end'
+        : 'reveal'
+      : null
+  const autoKey = `${autoStep}-${program?.revealedCount}`
+  const autoAction = useRef(null)
+  useEffect(() => {
+    autoAction.current = autoStep === 'end' ? handleEndTurn : handleReveal
+  })
+  useEffect(() => {
+    if (!autoStep || animation.moving) return undefined
+    const timer = window.setTimeout(() => autoAction.current(), autoStep === 'reveal' ? 900 : 1600)
+    return () => window.clearTimeout(timer)
+  }, [autoStep, autoKey, animation.moving])
   const startPosition = getStartPosition(boardSize)
   const displayFacing = getDirectionInfo(displayRobo.facing)
 
@@ -972,6 +1008,7 @@ function App() {
           <Board robo={displayRobo} boardSize={boardSize} obstacles={placedObstacles} />
           <div className="side-stack">
             <GameOverScreen players={players} match={match} crashCount={crashCount} onBack={handleExitScenario} />
+            <TurnLog entries={turnLog} />
           </div>
         </>
       )}
@@ -1027,6 +1064,7 @@ function App() {
       {phase === 'board' && (
         <>
           {match && <ScorePanel players={players} match={match} crashCount={crashCount} />}
+          <TurnLog entries={turnLog} />
           <Board
             robo={displayRobo}
             boardSize={boardSize}
@@ -1036,7 +1074,7 @@ function App() {
           <GameSheet
             key={`${currentIndex}-${turnActive}-${programStage}`}
             title={`ตาของ ${players[currentIndex].name}`}
-            moving={animation.moving}
+            moving={animation.moving || autoStep !== null}
           >
             {import.meta.env.DEV && activeScenario && (
               <DevScenarioBanner
