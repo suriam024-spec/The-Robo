@@ -134,3 +134,14 @@
 .log-game { text-align: left; }
 .log-game summary { cursor: pointer; }
 .menu-card > .menu-log:not(:disabled) { cursor: pointer; }
+
+/* หน้าวางอุปสรรค: กระดาน + แถบเลือกที่เกาะล่างจอ (แตะกระดานได้ตลอด) */
+.game-shell:has(#obstacle-title) { display: flex; flex-direction: column; align-items: center; row-gap: 8px; width: min(calc(100% - 16px), 720px); padding-top: 8px; padding-bottom: 8px; }
+.game-shell:has(#obstacle-title) :is(.game-header, .board-heading, .board-legend, .game-footer) { display: none; }
+.game-shell:has(#obstacle-title) > .board-section { width: min(100%, calc(100vh - 300px)); min-width: min(100%, 300px); }
+.game-shell:has(#obstacle-title) > .side-stack { width: 100%; max-height: none; margin: 0; position: sticky; bottom: env(safe-area-inset-bottom, 0px); z-index: 5; }
+.game-shell:has(#obstacle-title) .turn-panel { padding: 10px 12px; gap: 6px; box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.45); }
+.game-shell:has(#obstacle-title) .turn-heading h2 { margin: 0; font-size: 19px; }
+.game-shell:has(#obstacle-title) .turn-panel > .screen-text { margin: 0; font-size: 13px; }
+.game-shell:has(#obstacle-title) .private-card { padding: 8px 10px; }
+.game-shell:has(#obstacle-title) .placement-status { margin: 4px 0; }

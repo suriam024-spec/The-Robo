@@ -272,7 +272,7 @@ function TurnPanel({
                               : 'แนบกับ Movement ตานี้'}
                           </button>
                         ) : (
-                          <p className="private-note">ยังใช้งานไม่ได้ (ผลของการ์ดนี้ยังไม่ได้ทำ)</p>
+                          <p className="private-note">การ์ด HACK: แนบกับ Movement ไม่ได้ ใช้ในขั้น Hack ท้ายรอบ</p>
                         )}
                       </li>
                     )
