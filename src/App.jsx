@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import './styles/main.css'
+import LogScreen from './components/Menu/LogScreen.jsx'
+import { buildRecord, saveRecord } from './data/gameHistory.js'
 import TurnLog from './components/Game/TurnLog.jsx'
 import { describeLastMove } from './utils/describe.js'
 import GameSheet from './components/Game/GameSheet.jsx'
@@ -720,6 +722,17 @@ function App() {
     }
     if (out.decision.roundEnds || out.gameOver) {
       if (out.gameOver) {
+        // ไม่นับเกมจากสถานการณ์ทดสอบ
+        if (!activeScenario) {
+          saveRecord(buildRecord({
+            match: out.patch.match,
+            players,
+            boardSize,
+            order: getTurnOrder(firstPlayerIndex, players.length, turnDirectionInfo.step),
+            crashCount,
+            date: new Date().toISOString(),
+          }))
+        }
         setTurnActive(false)
         hidePrivateInfo()
         setPhase('gameover')
@@ -907,6 +920,7 @@ function App() {
     phase === 'draw' ||
     phase === 'obstacle-handoff' ||
     phase === 'home' ||
+    phase === 'log' ||
     phase === 'setup' ||
     phase === 'settings' ||
     phase === 'test'
@@ -947,6 +961,7 @@ function App() {
         <HomeScreen
           onStart={() => setPhase('setup')}
           onSettings={() => setPhase('settings')}
+          onLog={() => setPhase('log')}
           onTest={import.meta.env.DEV ? () => setPhase('test') : null}
         />
       )}
@@ -981,6 +996,8 @@ function App() {
           </div>
         </div>
       )}
+
+      {phase === 'log' && <LogScreen onBack={() => setPhase('home')} />}
 
       {phase === 'settings' && (
         <SettingsScreen

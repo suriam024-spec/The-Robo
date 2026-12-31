@@ -55,7 +55,7 @@ export const DEV_SCENARIOS = [
     title: "2. ชนะด้วยคะแนน",
     summary: "Player 1 มี 12 คะแนน เป้า 15",
     robo: { row: 4, col: 2, facing: "RIGHT" },
-    match: { rules: RULES, missionIds: ["fall", "return-home"], scores: [12, 5] },
+    match: { rules: RULES, missionIds: ["fall", "chaos"], scores: [12, 5] },
     steps: [PLACE, "การ์ดเปิดและเดินเอง เสร็จแล้วกด ไปต่อ"],
     expect: ["ก่อนเริ่ม คะแนน 12 / 15 และ 5 / 15", "Player 2 ได้เล่นก่อนจบรอบ (ได้ 8 คะแนน)", "ผู้ชนะ Player 1 (คะแนนถึงเป้า) 15 คะแนน"],
   },

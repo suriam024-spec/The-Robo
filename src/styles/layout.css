@@ -126,3 +126,11 @@
   .game-shell.board-page, .game-shell:has(> .turn-log) { box-sizing: border-box; width: 100%; max-width: none; padding-left: 12px; padding-right: 332px; }
   .game-shell > .turn-log { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 308px; max-height: none; }
 }
+
+/* Log Details */
+.log-scroll { overflow-x: auto; width: 100%; }
+.log-table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+.log-table th, .log-table td { padding: 6px 8px; border-bottom: 1px solid #343832; }
+.log-game { text-align: left; }
+.log-game summary { cursor: pointer; }
+.menu-card > .menu-log:not(:disabled) { cursor: pointer; }

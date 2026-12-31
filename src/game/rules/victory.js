@@ -60,5 +60,5 @@ export function settleTurn(match, { boardSize, crashCount, roundEnds }) {
     roundEnds || crashCount >= rules.crashLimit
       ? checkVictory({ missionIds: match.missionIds, scores, progress, crashCount, rules })
       : null;
-  return { ...match, scores, progress, line, roundStill, turn: null, result };
+  return { ...match, scores, progress, line, roundStill, rounds: (match.rounds ?? 0) + (roundEnds ? 1 : 0), turn: null, result };
 }
