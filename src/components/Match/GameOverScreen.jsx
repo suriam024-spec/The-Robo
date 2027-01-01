@@ -1,7 +1,7 @@
 // M6.1 ชุด B — หน้าจบเกม: ผู้ชนะ เหตุผล ภารกิจและคะแนนของทุกคน
 import { describeMission, describeProgress } from '../../utils/missionText.js'
 
-function GameOverScreen({ players, match, crashCount, onBack }) {
+function GameOverScreen({ players, match, crashCount, onBack, onAgain }) {
   const { winners, reason, achievers, reached } = match.result
   const why = (index) => {
     if (reason === 'crash') return `Robo พังครบ ${crashCount} ครั้ง จึงนับคะแนน`
@@ -26,7 +26,8 @@ function GameOverScreen({ players, match, crashCount, onBack }) {
         </div>
       ))}
       <div className="screen-actions">
-        <button className="primary-button" type="button" onClick={onBack}>กลับหน้าแรก</button>
+        {onAgain && <button className="primary-button" type="button" onClick={onAgain}>เล่นต่ออีกเกม</button>}
+        <button className={onAgain ? 'secondary-button' : 'primary-button'} type="button" onClick={onBack}>กลับหน้าแรก</button>
       </div>
     </section>
   )

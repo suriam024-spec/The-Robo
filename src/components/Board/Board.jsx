@@ -42,13 +42,13 @@ function CellText({ className, width, height, fit, children, ...rest }) {
 }
 
 // ป้าย Obstacle บนกระดาน (M3.2: แสดงผลอย่างเดียว ยังไม่มีผลต่อ Robo)
-function ObstacleToken({ typeId, preview = false, damaged = false }) {
+function ObstacleToken({ typeId, preview = false, damaged = false, persistent = false }) {
   const type = getObstacleType(typeId)
   if (!type) return null
 
   return (
     <span
-      className={`obstacle-token ${preview ? 'preview' : ''} ${damaged ? 'damaged' : ''}`}
+      className={`obstacle-token ${preview ? 'preview' : ''} ${damaged ? 'damaged' : ''} ${persistent ? 'persistent' : ''}`}
       title={damaged ? `${type.label} (ชำรุด)` : type.label}
     >
       <CellText className="obstacle-short" width={80} height={20} fit={type.short.length >= 5 ? 76 : undefined}>
@@ -171,7 +171,7 @@ function Board({
                 )}
                 {isStartCell && <CellText className="start-label" width={60} height={14}>START</CellText>}
                 {obstacle && (
-                  <ObstacleToken typeId={obstacle.typeId} damaged={isObstacleDamaged} />
+                  <ObstacleToken typeId={obstacle.typeId} damaged={isObstacleDamaged} persistent={obstacle.persistent} />
                 )}
                 {isPending && !obstacle && pendingTypeId && (
                   <ObstacleToken typeId={pendingTypeId} preview />

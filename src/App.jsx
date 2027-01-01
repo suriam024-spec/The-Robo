@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import './styles/main.css'
+import PersistentScreen from './components/Match/PersistentScreen.jsx'
+import { toPlacedObstacles } from './game/obstacles/persistent.js'
 import LogScreen from './components/Menu/LogScreen.jsx'
 import { buildRecord, saveRecord } from './data/gameHistory.js'
 import TurnLog from './components/Game/TurnLog.jsx'
@@ -210,6 +212,9 @@ function App() {
 
   // ภารกิจ คะแนน และจบเกม (M6.1)
   const [match, setMatch] = useState(null)
+  // Persistent Obstacle: ค้างข้ามเกมจนกว่าจะเริ่มชุดใหม่จากหน้าแรก
+  const [persistent, setPersistent] = useState([])
+  const [chooser, setChooser] = useState('')
   const [turnLog, setTurnLog] = useState([])
   const [stepDelay, setStepDelay] = useState(350) // ความเร็วหุ่น (มิลลิวินาทีต่อช่อง) 0 = ปิด
   const [rules, setRules] = useState(loadRules)
@@ -583,6 +588,19 @@ function App() {
     setPhase('board')
   }
 
+  // ผู้ชนะ (ชนะร่วมสุ่ม 1 คน) เลือกอุปสรรคค้างสนาม
+  function handlePlayAgain() {
+    const { winners } = match.result
+    setChooser(players[winners[Math.floor(Math.random() * winners.length)]].name)
+    setPhase('persistent')
+  }
+
+  function handlePersistentDone(list) {
+    setPersistent(list)
+    resetCards()
+    handleStartGame()
+  }
+
   function handleStartGame() {
     // การ์ดไม่พอแจก (หน้า Setup แจ้งเตือนอยู่แล้ว)
     if (!canDealMovement(movementCounts, setupPlayers.length).ok) return
@@ -688,8 +706,8 @@ function App() {
     // M3.2: แจก Obstacle ให้ทุกคน แล้วเริ่มรอบวาง Obstacle จากผู้เล่นคนแรก
     const hands = dealObstacles(players.length, boardSize)
     setObstacleHands(hands)
-    startMatch(players, hands.flat().map((item) => item.typeId))
-    setPlacedObstacles([])
+    startMatch(players, [...hands.flat(), ...persistent].map((item) => item.typeId))
+    setPlacedObstacles(toPlacedObstacles(persistent))
     setObstacleTurn(0)
     setSelectedObstacleUid(null)
     setPendingCell(null)
@@ -989,7 +1007,10 @@ function App() {
                 !canDealMovement(movementCounts, setupPlayers.length).ok ||
                 !canDealVirus(virusCounts, setupPlayers.length).ok
               }
-              onClick={handleStartGame}
+              onClick={() => {
+                setPersistent([])
+                handleStartGame()
+              }}
             >
               เริ่มเกม
             </button>
@@ -1019,11 +1040,15 @@ function App() {
         </div>
       )}
 
+      {phase === 'persistent' && (
+        <PersistentScreen chooser={chooser} list={persistent} boardSize={boardSize} onDone={handlePersistentDone} />
+      )}
+
       {phase === 'gameover' && match?.result && (
         <>
           <Board robo={displayRobo} boardSize={boardSize} obstacles={placedObstacles} />
           <div className="side-stack">
-            <GameOverScreen players={players} match={match} crashCount={crashCount} onBack={handleExitScenario} />
+            <GameOverScreen players={players} match={match} crashCount={crashCount} onBack={handleExitScenario} onAgain={activeScenario ? null : handlePlayAgain} />
             <TurnLog entries={turnLog} />
           </div>
         </>

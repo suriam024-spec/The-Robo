@@ -145,3 +145,11 @@
 .game-shell:has(#obstacle-title) .turn-panel > .screen-text { margin: 0; font-size: 13px; }
 .game-shell:has(#obstacle-title) .private-card { padding: 8px 10px; }
 .game-shell:has(#obstacle-title) .placement-status { margin: 4px 0; }
+
+/* Persistent Obstacle */
+.persistent-types { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto; }
+.obstacle-token.persistent { outline: 2px solid #ffd54a; outline-offset: 1px; }
+.persistent-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-height: none; }
+.persistent-types .obstacle-choice { width: 100%; min-height: 34px; padding: 5px 4px; font-size: 12px; }
+.persistent-types .obstacle-choice.selected { outline: 2px solid #f3e9d2; }
+.obstacle-token.persistent { outline-width: 3px; box-shadow: 0 0 9px 3px rgba(255, 213, 74, 0.85); }
