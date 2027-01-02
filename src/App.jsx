@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import './styles/main.css'
+import BotStage from './components/Game/BotStage.jsx'
 import { nextBotStep } from './game/bots/driver.js'
 import { chooseProgram, choosePlacement, chooseWarpUid } from './game/bots/bot.js'
 import { botView } from './game/bots/simulate.js'
@@ -1037,11 +1038,20 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [botKey, botDelay, botPaused, pendingTurnDirection])
   const botPlacing = programStage === 'placing' && Boolean(players[currentIndex]?.bot)
+  // ตาบอท (นอกหน้ากระดาน) แสดงกระดานแทนหน้าจอของคน / หน้าส่วนรวมวางกระดานไว้คู่กัน
+  const actingBot = botStep && botStep.index !== null && players[botStep.index]?.bot ? players[botStep.index] : null
+  const botActing = Boolean(actingBot) && phase !== 'board'
+  const withBoard = !botActing && ['exchange', 'hack', 'draw'].includes(phase) && players.some((p) => p.bot)
+  const BOT_DOING = {
+    direction: 'เลือกทิศวน', obstacleStart: 'เตรียมวางอุปสรรค', obstaclePick: 'เลือกช่องวางอุปสรรค',
+    obstacleConfirm: 'วางอุปสรรค', obstacleFinish: 'วางอุปสรรคเสร็จ', place: 'วางการ์ด',
+    keep: 'เลือกการ์ดที่จะเก็บ', hackSkip: 'ขั้น Hack', drawSkip: 'ขั้นจั่ว Virus',
+  }
   const startPosition = getStartPosition(boardSize)
   const displayFacing = getDirectionInfo(displayRobo.facing)
 
   return (
-    <main className={`game-shell ${isScreenMode ? 'screen-mode' : ''} ${phase === 'board' ? 'board-page' : ''} ${animation.moving ? 'robo-moving' : ''}`}>
+    <main className={`game-shell ${botActing ? 'bot-acting' : ''} ${withBoard ? 'with-board' : ''} ${isScreenMode ? 'screen-mode' : ''} ${phase === 'board' ? 'board-page' : ''} ${animation.moving ? 'robo-moving' : ''}`}>
       <header className="game-header">
         <div className="eyebrow">BOARD GAME PROTOTYPE</div>
         <h1>The Robo</h1>
@@ -1121,6 +1131,18 @@ function App() {
         <button className="secondary-button bot-pause" type="button" onClick={() => setBotPaused(!botPaused)}>
           {botPaused ? '▶ เล่นต่อ' : '⏸ หยุดบอท'}
         </button>
+      )}
+
+      {(botActing || withBoard) && (
+        <BotStage
+          status={botActing ? `${actingBot.name} กำลังคิด… · ${BOT_DOING[botStep.type] ?? ''}` : ''}
+          robo={animation.robo}
+          boardSize={boardSize}
+          obstacles={animation.obstacles}
+          pendingCell={botActing ? pendingCell : undefined}
+          pendingTypeId={botActing ? selectedObstacle ? selectedObstacle.typeId : null : undefined}
+          log={botActing ? turnLog : null}
+        />
       )}
 
       {phase === 'persistent' && (

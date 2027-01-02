@@ -164,3 +164,18 @@
   .game-shell:has(#obstacle-title) > .board-section { flex: none; width: min(calc(100vw - 452px), calc(100vh - 24px)); min-width: 0; }
   .game-shell:has(#obstacle-title) > .side-stack { flex: none; width: 400px; max-height: calc(100vh - 24px); overflow-y: auto; position: static; }
 }
+
+/* เกมที่มีบอท: กระดาน + สถานะ */
+.bot-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.bot-stage > .board-section { width: min(100%, 720px, calc(100vh - 220px)); min-width: min(100%, 300px); }
+.bot-status { margin: 0; padding: 10px 16px; border: 1px solid #c6e29b; border-radius: 12px; background: #1b1f1b; color: #f0eee6; font-weight: 700; }
+.game-shell.bot-acting > :not(.bot-stage, .game-header, .bot-pause) { display: none; }
+.game-shell.bot-acting, .game-shell.with-board { width: min(calc(100% - 16px), 1280px); padding-top: 8px; }
+.game-shell:is(.bot-acting, .with-board) :is(.game-header, .peek-button, .game-footer) { display: none; }
+@media (min-width: 900px) {
+  .game-shell.with-board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); align-items: center; column-gap: 20px; }
+  .game-shell.with-board > .bot-stage { grid-column: 1; grid-row: 1 / span 6; }
+  .game-shell.with-board > :not(.bot-stage, .bot-pause, .peek-button, .game-header, .game-footer, .turn-log) { grid-column: 2; }
+  .game-shell.with-board > .bot-stage > .board-section { width: min(100%, calc(100vh - 40px)); }
+  .game-shell.with-board > .turn-log { position: static; grid-column: 2; width: 100%; max-height: 180px; }
+}
