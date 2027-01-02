@@ -157,3 +157,10 @@
 /* บอท */
 .player-row select { flex: none; }
 .bot-pause { position: fixed; z-index: 40; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+
+/* จอกว้าง: หน้าวางอุปสรรค / Persistent ให้กระดานเต็มความสูง แถบเลือกอยู่ด้านขวา */
+@media (min-width: 900px) {
+  .game-shell:has(#obstacle-title) { flex-direction: row; align-items: center; justify-content: center; column-gap: 20px; width: min(100%, 1400px); box-sizing: border-box; padding: 10px 16px; }
+  .game-shell:has(#obstacle-title) > .board-section { flex: none; width: min(calc(100vw - 452px), calc(100vh - 24px)); min-width: 0; }
+  .game-shell:has(#obstacle-title) > .side-stack { flex: none; width: 400px; max-height: calc(100vh - 24px); overflow-y: auto; position: static; }
+}
