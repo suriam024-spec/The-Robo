@@ -179,3 +179,15 @@
   .game-shell.with-board > .bot-stage > .board-section { width: min(100%, calc(100vh - 40px)); }
   .game-shell.with-board > .turn-log { position: static; grid-column: 2; width: 100%; max-height: 180px; }
 }
+
+/* จอกว้าง: กระดานเต็มความสูงและขนาดเท่ากันทุกตา ซ้าย = คะแนน/สถานะบอท ขวา = บันทึก */
+@media (min-width: 1100px) and (min-aspect-ratio: 5/4) {
+  .game-shell:is(.board-page, .bot-acting) { box-sizing: border-box; width: 100%; max-width: none; padding: 12px 332px; }
+  .game-shell:is(.board-page, .bot-acting) .board-section { width: min(100%, calc(100vh - 24px)); min-width: 0; }
+  .game-shell:is(.board-page, .bot-acting) :is(.board-heading, .board-legend) { display: none; }
+  .board-page > .score-strip { position: fixed; left: 12px; top: 12px; width: 308px; box-sizing: border-box; flex-direction: column; align-items: flex-start; }
+  .board-page > .game-footer { position: fixed; left: 12px; bottom: 66px; width: 308px; margin: 0; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .board-page > .sheet-fab { left: 12px; transform: none; width: 308px; bottom: 180px; }
+  .bot-status { position: fixed; left: 12px; top: 12px; width: 308px; box-sizing: border-box; z-index: 5; }
+  .bot-acting .bot-stage > .turn-log { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 308px; max-height: none; }
+}
