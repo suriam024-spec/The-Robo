@@ -1,7 +1,7 @@
 // M2: หน้า Setup — จำนวนผู้เล่น (2–6 คน) และการแก้ไขชื่อ
 import { MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS } from '../../data/constants.js'
 
-function PlayerSetupPanel({ players, onAdd, onRemove, onRename }) {
+function PlayerSetupPanel({ players, onAdd, onRemove, onRename, onBot }) {
   return (
     <section className="setup-panel player-setup" aria-labelledby="players-title">
       <div className="setup-copy">
@@ -47,6 +47,16 @@ function PlayerSetupPanel({ players, onAdd, onRemove, onRename }) {
               aria-label={`ชื่อผู้เล่นคนที่ ${index + 1}`}
               onChange={(event) => onRename(player.id, event.target.value)}
             />
+            <select
+              className="speed-select"
+              aria-label={`ชนิดของผู้เล่นคนที่ ${index + 1}`}
+              value={player.bot ?? ''}
+              onChange={(event) => onBot(player.id, event.target.value || null)}
+            >
+              <option value="">คน</option>
+              <option value="easy">บอทง่าย</option>
+              <option value="medium">บอทปานกลาง</option>
+            </select>
           </li>
         ))}
       </ul>

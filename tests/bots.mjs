@@ -1,6 +1,7 @@
 // tests/bots.mjs — บอทชุด A (รันด้วย: node tests/bots.mjs)
 import assert from "node:assert/strict";
 import { rateCard } from "../src/game/bots/bot.js";
+import { nextBotStep } from "../src/game/bots/driver.js";
 import { botView, playBotGame } from "../src/game/bots/simulate.js";
 import { createRules } from "../src/data/gameConfig.js";
 
@@ -61,6 +62,18 @@ test("ระดับปานกลางชนะบ่อยกว่าร�
   const share = wins.medium / (wins.medium + wins.easy);
   console.log(`        สัดส่วนชนะของปานกลาง ${Math.round(share * 100)}%`);
   assert.ok(share > 0.55);
+});
+
+test("บนจอ: ไม่มีบอทไม่กดแทนเลย / คนเดียวข้ามส่งต่อ / หลายคนยังต้องส่งต่อ / บอทล้วนกดปุ่มส่วนรวมให้", () => {
+  const program = { order: [0, 1, 2], slots: [], placedCount: 0, revealedCount: 0 };
+  const state = (bots, phase, extra = {}) => ({ phase, players: bots.map((bot) => ({ bot })), program, programStage: "placing", turnActive: false, ...extra });
+  assert.equal(nextBotStep(state([null, null], "handoff")), null);
+  assert.equal(nextBotStep(state([null, "easy"], "handoff")).type, "startTurn");
+  assert.equal(nextBotStep(state([null, null, "easy"], "handoff")), null);
+  assert.equal(nextBotStep(state(["easy", null], "handoff")).type, "place");
+  const waiting = { programStage: "done", waiting: true };
+  assert.equal(nextBotStep(state(["easy", "easy"], "board", waiting)).type, "endRound");
+  assert.equal(nextBotStep(state([null, "easy"], "board", waiting)), null);
 });
 
 console.log(`\nผ่านทั้งหมด ${passed} รายการ${process.exitCode ? " (มีรายการที่ไม่ผ่าน)" : ""}`);

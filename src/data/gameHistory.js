@@ -15,6 +15,7 @@ export function buildRecord({ match, players, boardSize, order, crashCount, date
       const mission = match.missionIds[index]
       return {
         name: player.name,
+        bot: player.bot ?? null,
         score: match.scores[index],
         mission,
         done: match.progress[mission] >= match.rules.missionNeeds[mission],

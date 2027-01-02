@@ -73,7 +73,7 @@ function LogScreen({ onBack }) {
               <summary>
                 {new Date(game.date).toLocaleString('th-TH')} · ชนะ: {game.players.filter((p) => p.won).map((p) => p.name).join(', ')} ({REASON[game.reason]})
               </summary>
-              <p className="screen-text">{game.players.length} คน · กระดาน {game.boardSize}×{game.boardSize} · {game.rounds} รอบ · Crash {game.crashCount}</p>
+              <p className="screen-text">{game.players.length} คน · กระดาน {game.boardSize}×{game.boardSize} · {game.rounds} รอบ · Crash {game.crashCount} · บอท {game.players.filter((p) => p.bot).length} ตัว</p>
               <Table
                 head={['ผู้เล่น', 'คะแนน', 'ภารกิจ']}
                 rows={game.players.map((p) => [`${p.won ? '★ ' : ''}${p.name} (คนที่ ${p.seat})`, p.score, `${label(p.mission)}${p.done ? ' ✓' : ''}`])}

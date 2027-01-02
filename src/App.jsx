@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import './styles/main.css'
+import { nextBotStep } from './game/bots/driver.js'
+import { chooseProgram, choosePlacement, chooseWarpUid } from './game/bots/bot.js'
+import { botView } from './game/bots/simulate.js'
 import PersistentScreen from './components/Match/PersistentScreen.jsx'
 import { toPlacedObstacles } from './game/obstacles/persistent.js'
 import LogScreen from './components/Menu/LogScreen.jsx'
@@ -215,6 +218,7 @@ function App() {
   // Persistent Obstacle: ค้างข้ามเกมจนกว่าจะเริ่มชุดใหม่จากหน้าแรก
   const [persistent, setPersistent] = useState([])
   const [chooser, setChooser] = useState('')
+  const [botPaused, setBotPaused] = useState(false)
   const [turnLog, setTurnLog] = useState([])
   const [stepDelay, setStepDelay] = useState(350) // ความเร็วหุ่น (มิลลิวินาทีต่อช่อง) 0 = ปิด
   const [rules, setRules] = useState(loadRules)
@@ -339,6 +343,7 @@ function App() {
   // สร้างเกม: แจกภารกิจตามชนิด Obstacle ของเกมนี้ แล้วเขียนข้อความภารกิจลงผู้เล่น
   function startMatch(list, obstacleTypeIds, preset = {}) {
     setTurnLog([])
+    setBotPaused(false)
     const matchRules = createRules(preset.rules ?? rules)
     const created = { ...createMatch({ playerCount: list.length, obstacleTypeIds, rules: matchRules }), ...preset, rules: matchRules }
     setMatch(created)
@@ -458,12 +463,14 @@ function App() {
   }
 
   // ยืนยันวางการ์ดคว่ำ (Movement 1 ใบ + Virus ที่แนบ) แล้วส่งต่อคนถัดไป หรือเริ่มเปิดการ์ดเมื่อวางครบ
-  function handleConfirmPlace() {
+  function handleConfirmPlace(botChoice) {
+    const chosenCard = botChoice?.bot ? botChoice.cardUid : selectedCardUid
+    const chosenVirus = botChoice?.bot ? botChoice.virusUid : attachedVirusUid
     const hand = cardState ? cardState.hands[currentIndex] : []
     const hasCard = hand.length > 0
     const out = placeProgramAction(currentGame(), {
-      cardUid: hasCard ? selectedCardUid : undefined,
-      virusUid: hasCard ? attachedVirusUid : undefined,
+      cardUid: hasCard ? chosenCard : undefined,
+      virusUid: hasCard ? chosenVirus : undefined,
     })
     if (!out.ok) return
     applyTurnPatch(out.patch)
@@ -608,7 +615,8 @@ function App() {
 
     const readyPlayers = setupPlayers.map((player, index) => ({
       id: player.id,
-      name: player.name.trim() || `Player ${index + 1}`,
+      name: (player.name.trim() || `Player ${index + 1}`) + (player.bot ? ' 🤖' : ''),
+      bot: player.bot || null,
     }))
     const randomFirst = Math.floor(Math.random() * readyPlayers.length)
 
@@ -960,10 +968,75 @@ function App() {
     autoAction.current = autoStep === 'end' ? handleEndTurn : handleReveal
   })
   useEffect(() => {
-    if (!autoStep || autoStep === 'wait' || animation.moving) return undefined
+    if (!autoStep || autoStep === 'wait' || animation.moving || botPaused) return undefined
     const timer = window.setTimeout(() => autoAction.current(), autoStep === 'reveal' ? 900 : 1600)
     return () => window.clearTimeout(timer)
-  }, [autoStep, autoKey, animation.moving])
+  }, [autoStep, autoKey, animation.moving, botPaused])
+
+  // บอท: หาว่าตอนนี้ต้องกดแทนอะไร แล้วกดหลังหน่วงเวลา
+  const botStep = animation.moving
+    ? null
+    : nextBotStep({
+        phase, players, firstPlayerIndex, currentIndex, program, programStage, turnActive, pendingWarp,
+        waiting: autoStep === 'wait',
+        obstaclePlayerIndex,
+        obstacleCount: phase === 'obstacle' ? currentObstacleHand.length : 0,
+        hasPendingCell: Boolean(pendingCell),
+        exchange, keeperReady, hack, hackStep: hackUi.step, draw, drawStep: drawUi.step,
+      })
+  const botKey = botStep
+    ? [botStep.type, botStep.index, phase, obstacleTurn, program?.revealedCount, JSON.stringify(program?.slots?.length),
+        exchange?.decidedCount, hack?.decidedCount, draw?.decidedCount, placedObstacles.length].join('|')
+    : ''
+  const botAction = useRef(null)
+  useEffect(() => {
+    botAction.current = () => {
+      if (!botStep) return
+      const { type, index } = botStep
+      const level = players[index]?.bot
+      const view = () => botView(currentGame(), index)
+      const actions = {
+        direction: () => (pendingTurnDirection ? handleConfirmTurnDirection() : setPendingTurnDirection(TURN_DIRECTIONS[0].id)),
+        obstacleStart: () => handleStartObstacleTurn(),
+        obstaclePick: () => setPendingCell(choosePlacement(view(), level, Math.random)),
+        obstacleConfirm: () => handleConfirmPlaceObstacle(),
+        obstacleFinish: () => handleFinishObstacleTurn(),
+        place: () => {
+          const hand = cardState?.hands[index] ?? []
+          const choice = hand.length > 0 ? chooseProgram(view(), level, Math.random) : {}
+          setCurrentIndex(index)
+          handleConfirmPlace({ ...choice, bot: true })
+        },
+        startTurn: () => handleStartTurn(),
+        warp: () => handleChooseWarp(chooseWarpUid(view(), pendingWarp.destinations, level, Math.random)),
+        endRound: () => handleEndTurn(),
+        keepStart: () => handleStartKeep(),
+        keep: () => {
+          const hand = cardState.hands[index]
+          const cardUids = hand.slice(0, getKeepQuota(exchange, hand.length)).map((card) => card.uid)
+          const out = keepCardsAction(currentGame(), { cardUids })
+          if (out.ok) applyTurnPatch(out.patch)
+        },
+        exchange: () => handlePerformExchange(),
+        finishExchange: () => handleFinishExchange(),
+        hackStart: () => handleHackStart(),
+        hackSkip: () => handleHackSkip(),
+        finishHack: () => handleFinishHack(),
+        drawStart: () => handleDrawStart(),
+        drawSkip: () => handleDrawSkip(),
+        finishDraw: () => handleFinishDraw(),
+        persistentSkip: () => handlePersistentDone(persistent),
+      }
+      actions[type]?.()
+    }
+  })
+  const botDelay = botStep?.delay
+  useEffect(() => {
+    if (!botKey || botPaused) return undefined
+    const timer = window.setTimeout(() => botAction.current(), botDelay)
+    return () => window.clearTimeout(timer)
+  }, [botKey, botDelay, botPaused, pendingTurnDirection])
+  const botPlacing = programStage === 'placing' && Boolean(players[currentIndex]?.bot)
   const startPosition = getStartPosition(boardSize)
   const displayFacing = getDirectionInfo(displayRobo.facing)
 
@@ -991,6 +1064,10 @@ function App() {
             onAdd={handleAddPlayer}
             onRemove={handleRemovePlayer}
             onRename={handleRenamePlayer}
+            onBot={(id, bot) => {
+              setBotPaused(false)
+              setSetupPlayers((list) => list.map((p) => (p.id === id ? { ...p, bot } : p)))
+            }}
           />
           <BoardSizePanel boardSize={boardSize} onChange={setBoardSize} />
           <RoboDirectionPanel direction={direction} onChange={setDirection} />
@@ -1038,6 +1115,12 @@ function App() {
             <button className="secondary-button" type="button" onClick={() => setPhase('home')}>← ย้อนกลับ</button>
           </div>
         </div>
+      )}
+
+      {players.length > 0 && players.every((p) => p.bot) && !['home', 'setup', 'settings', 'log', 'test', 'gameover'].includes(phase) && (
+        <button className="secondary-button bot-pause" type="button" onClick={() => setBotPaused(!botPaused)}>
+          {botPaused ? '▶ เล่นต่อ' : '⏸ หยุดบอท'}
+        </button>
       )}
 
       {phase === 'persistent' && (
@@ -1120,7 +1203,7 @@ function App() {
           <GameSheet
             key={`${currentIndex}-${turnActive}-${programStage}`}
             title={`ตาของ ${players[currentIndex].name}`}
-            moving={animation.moving || autoStep !== null}
+            moving={animation.moving || autoStep !== null || botPlacing}
           >
             {import.meta.env.DEV && activeScenario && (
               <DevScenarioBanner
